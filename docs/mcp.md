@@ -84,8 +84,8 @@ The apispec registry is the single source of truth for the API surface:
    reason, which a test enforces.
 3. **CLI** — the CLI is a separate Go module and can't import the
    registry, so the registry is exported as a machine-readable contract at
-   `docs/api-contract.json` (regenerate with `make apispec` in
-   `backend/`; a backend test fails while it's stale). The CLI's parity
+   `docs/api-contract.json` (regenerate with `make apispec`;
+   a backend test fails while it's stale). The CLI's parity
    test (`cli/cmd/crapnote/parity_test.go`) reads that file and fails
    unless every bearer-reachable operation is either mapped to a CLI
    command or waived with a reason.
