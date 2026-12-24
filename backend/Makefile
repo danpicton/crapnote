@@ -16,11 +16,12 @@ build:
 build-prod: frontend
 	CGO_ENABLED=1 go build $(BUILD_FLAGS) -o server ./cmd/server
 
-# Build the SvelteKit frontend and copy output into the Go embed directory
+# Build the SvelteKit frontend and copy output into the Go embed directory.
+# .gitkeep is tracked and must survive: go:embed needs a file in the directory.
 frontend:
 	cd $(FRONTEND_DIR) && npm ci && npm run build
-	rm -rf $(UI_DEST)
-	cp -r $(FRONTEND_DIR)/build $(UI_DEST)
+	find $(UI_DEST) -mindepth 1 ! -path $(UI_DEST)/.gitkeep -delete
+	cp -r $(FRONTEND_DIR)/build/. $(UI_DEST)/
 
 test:
 	go test $(BUILD_FLAGS) ./...
