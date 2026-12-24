@@ -19,7 +19,7 @@
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/svelte": "^5.2.7",
-    "@vitest/coverage-v8": "^3.2.4",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.0.0",
     "eslint-plugin-svelte": "^2.46.1",
     "fake-indexeddb": "^6.2.5",
@@ -30,7 +30,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.58.1",
     "vite": "^6.3.2",
-    "vitest": "^3.1.1"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@milkdown/kit": "^7.20.0",
