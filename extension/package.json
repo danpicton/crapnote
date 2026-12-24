@@ -14,7 +14,7 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"devDependencies": {
-		"@types/chrome": "^0.0.280",
+		"@types/chrome": "^0.3.10",
 		"@vitest/coverage-v8": "^4.1.11",
 		"esbuild": "^0.28.2",
 		"happy-dom": "^21.0.4",
