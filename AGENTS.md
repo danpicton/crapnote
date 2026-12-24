@@ -13,6 +13,15 @@
   Follow [docs/issue-pr-guidelines.md](docs/issue-pr-guidelines.md) and the templates in `.github/` — location-prefixed titles,
   checkable acceptance criteria, explicit out-of-scope, named test plan.
 
+## Dependency constraints
+
+- With Milkdown 7.20, keep `prosemirror-model` below 1.25.12 (locked at 1.25.8 in `frontend/package-lock.json`). Later
+  versions reject the string `spread` attribute Milkdown 7.20 sets on lists, so copying a list produces `<br />`.
+  Updating `prosemirror-view`, or running `npm audit fix`, can pull one in.
+- Milkdown 7.24 accepts the newer `prosemirror-model`, but changes output the tests pin: `-` tight lists instead of `*`
+  loose ones, and an empty `href` instead of none on unsafe links. Treat that upgrade as its own piece of work.
+- The tests in `frontend/src/lib/milkdown/` catch both.
+
 ## Agent skills
 
 ### Issue tracker
