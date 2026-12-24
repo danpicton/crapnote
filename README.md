@@ -35,7 +35,8 @@ A full-stack progressive web app (PWA) notes application.
 ├── deploy/
 │   ├── docker-compose.yml
 │   └── k8s/                 # Kubernetes manifests (Traefik IngressRoute)
-├── Makefile                 # all build/test commands — run `make` to list them
+├── scripts/                 # release script used by `make release`
+├── Makefile                 # all build/test/release commands — run `make` to list them
 └── Dockerfile               # multi-stage: node → go (CGO) → distroless/cc
 ```
 
@@ -356,6 +357,16 @@ cd deploy && ADMIN_PASSWORD='...' GRAFANA_PASSWORD='...' docker compose up
 Pushing a `vX.Y.Z` tag publishes `ghcr.io/danpicton/crapnote:X.Y.Z` (plus
 `vX.Y.Z` and `latest`). Deploy the `X.Y.Z` tag: the release workflow refuses to
 publish a version twice, so it never changes. Other tag formats are rejected.
+
+Cut a release from an up-to-date `main` (needs an authenticated `gh`):
+
+```bash
+make release BUMP=patch       # or minor / major; lower parts reset to 0
+make release VERSION=3.0.0    # or name the version
+```
+
+It shows the new version and asks before pushing. It refuses if CI hasn't passed
+for the commit, because pushing a tag doesn't run the tests.
 
 - **Dependabot** opens weekly PRs for Go, npm, Docker and GitHub Actions
   updates. Base images are pinned by digest, so rebuilds get a PR too.

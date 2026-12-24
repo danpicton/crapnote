@@ -32,7 +32,7 @@ export ADMIN_USERNAME PUBLIC_SYNC_INTERVAL_MS
         build-backend run-backend test-backend lint-backend apispec \
         build-frontend test-frontend lint-frontend check-frontend \
         build-cli test-cli build-extension test-extension check-extension \
-        test-e2e ci ci-full
+        test-scripts test-e2e ci ci-full release
 
 ## help: list the available targets
 help:
@@ -135,18 +135,27 @@ test-extension:
 check-extension:
 	cd extension && npm run check
 
-# ── CI ──────────────────────────────────────────────────────────
+# ── CI and releases ──────────────────────────────────────────────────────────
 
 ## test-e2e: build everything then run Playwright tests
 test-e2e: build
 	cd e2e && SERVER_BIN=$(BINARY) npx playwright test
 
+## test-scripts: test the release script against throwaway repositories
+test-scripts:
+	./scripts/release_test.sh
+
 ## ci: fast CI parity — lint, typecheck, unit tests, builds (no e2e, no docker build)
 ci: lint-backend test-backend build-cli test-cli \
     lint-frontend check-frontend test-frontend build-frontend \
-    check-extension test-extension build-extension
+    check-extension test-extension build-extension test-scripts
 	@echo "✓ make ci passed"
 
 ## ci-full: full CI parity including Playwright e2e
 ci-full: ci test-e2e
 	@echo "✓ make ci-full passed"
+
+# BUMP and VERSION reach the script through the environment.
+## release: tag main and publish it — BUMP=major|minor|patch or VERSION=X.Y.Z
+release:
+	@./scripts/release.sh
