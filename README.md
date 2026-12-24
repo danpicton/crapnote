@@ -27,8 +27,7 @@ A full-stack progressive web app (PWA) notes application.
 │   │   ├── export/
 │   │   └── search/
 │   ├── static/              # go:embed target — populated from frontend build
-│   ├── go.mod
-│   └── Makefile
+│   └── go.mod
 ├── frontend/                # SvelteKit app
 ├── cli/                     # crapnote CLI (Go) — mirrors the API surface
 ├── e2e/                     # Playwright end-to-end tests
@@ -36,6 +35,7 @@ A full-stack progressive web app (PWA) notes application.
 ├── deploy/
 │   ├── docker-compose.yml
 │   └── k8s/                 # Kubernetes manifests (Traefik IngressRoute)
+├── Makefile                 # all build/test commands — run `make` to list them
 └── Dockerfile               # multi-stage: node → go (CGO) → distroless/cc
 ```
 
@@ -53,17 +53,17 @@ A full-stack progressive web app (PWA) notes application.
 ## Running the backend
 
 ```bash
-cd backend
+# From the repo root. Plain `make` lists every target.
 
-# Run (dev)
-make run
-# or: GOTOOLCHAIN=local CGO_ENABLED=1 go run -tags sqlite_fts5 ./cmd/server
+# Run (dev, without rebuilding the frontend)
+make run-backend
+# or: cd backend && GOTOOLCHAIN=local CGO_ENABLED=1 go run -tags sqlite_fts5 ./cmd/server
 
 # Build binary
-make build          # outputs ./server
+make build-backend  # outputs backend/server
 
 # Run all tests
-make test           # GOTOOLCHAIN=local go test -tags sqlite_fts5 ./...
+make test-backend   # GOTOOLCHAIN=local CGO_ENABLED=1 go test -tags sqlite_fts5 -race ./...
 ```
 
 ### Critical build constraints
@@ -74,7 +74,7 @@ make test           # GOTOOLCHAIN=local go test -tags sqlite_fts5 ./...
 | `GOTOOLCHAIN=local` | Uses the installed Go rather than silently downloading another toolchain. Install the version named in `backend/go.mod` or newer. |
 | `CGO_ENABLED=1` | `mattn/go-sqlite3` is CGO-based. Pure-Go alternatives (`modernc.org/sqlite`) were unavailable in the build environment. |
 
-The `Makefile` sets all three automatically. **Always use `make test` / `make build`** rather than bare `go` commands.
+The `Makefile` sets all three automatically. **Always use `make test-backend` / `make build-backend`** rather than bare `go` commands.
 
 ---
 
