@@ -35,8 +35,7 @@ This project uses strict TDD. Follow the global `tdd` skill for process (red-gre
 │   │   ├── images/       # image upload/serve (blob in SQLite)
 │   │   ├── search/       # (if separate from notes)
 │   │   └── middleware/    # logging (slog), Prometheus metrics
-│   ├── go.mod            # module: github.com/danpicton/crapnote
-│   └── Makefile          # build, test, lint, run targets
+│   └── go.mod            # module: github.com/danpicton/crapnote
 ├── frontend/             # SvelteKit 5 (static adapter)
 │   ├── src/
 │   │   ├── lib/
@@ -93,11 +92,11 @@ The HTTP mux is Go 1.22+ stdlib (`http.ServeMux`) — no third-party router. Rou
 All Go commands require `-tags sqlite_fts5` and `CGO_ENABLED=1` (for `mattn/go-sqlite3`).
 
 ```bash
-# From backend/ directory:
-make test          # go test -tags sqlite_fts5 ./...
-make build         # CGO_ENABLED=1 go build -tags sqlite_fts5 -o server ./cmd/server
-make lint          # golangci-lint run -tags sqlite_fts5 ./...
-make run           # CGO_ENABLED=1 go run -tags sqlite_fts5 ./cmd/server
+# From the repo root (plain `make` lists every target):
+make test-backend   # go test -tags sqlite_fts5 -race ./...
+make build-backend  # outputs backend/server; doesn't rebuild the frontend
+make lint-backend   # go vet + golangci-lint
+make run-backend    # go run, without rebuilding the frontend
 ```
 
 Or directly:
@@ -217,7 +216,7 @@ New endpoints are declared in the apispec registry (`backend/internal/apispec/sp
 
 After changing the registry, regenerate the contract file and satisfy the parity checks:
 
-- `make apispec` (in `backend/`) refreshes `docs/api-contract.json`; a backend test fails while it is stale.
+- `make apispec` refreshes `docs/api-contract.json`; a backend test fails while it is stale.
 - The MCP server exposes every bearer-reachable op as a tool automatically; waive one only with an explicit `MCPWaived` reason.
 - The CLI parity test (`cli/cmd/crapnote/parity_test.go`) fails until the new op is mapped to a CLI command or waived with a reason.
 
@@ -294,7 +293,7 @@ PORT                # HTTP port (default: 8080)
 
 ## Common Gotchas
 
-- **Forgot `-tags sqlite_fts5`**: Tests will fail with migration errors. Always use `make test` or pass the tag explicitly.
+- **Forgot `-tags sqlite_fts5`**: Tests will fail with migration errors. Always use `make test-backend` or pass the tag explicitly.
 - **Forgot `CGO_ENABLED=1`**: The sqlite3 driver needs CGO. Set it for `go build`, `go run`, and `go test`.
 - **FTS5 trigger sync**: When inserting/updating notes directly in tests via SQL (not through the repo), the FTS5 triggers handle sync automatically. But if you're writing migration tests that manipulate the `notes_fts` table directly, be aware of this.
 - **E2E single worker**: Playwright runs with `workers: 1` because SQLite doesn't support concurrent writers. Don't change this.
