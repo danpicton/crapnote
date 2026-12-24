@@ -1,13 +1,12 @@
 module github.com/danpicton/crapnote
 
-go 1.24
-
-require github.com/mattn/go-sqlite3 v1.14.40
+go 1.27
 
 require (
+	github.com/mattn/go-sqlite3 v1.14.40
 	github.com/prometheus/client_golang v1.23.2
 	github.com/yeka/zip v0.0.0-20231116150916-03d6312748a9
-	golang.org/x/crypto v0.36.0
+	golang.org/x/crypto v0.62.0
 )
 
 require (
@@ -19,6 +18,6 @@ require (
 	github.com/prometheus/common v0.66.1 // indirect
 	github.com/prometheus/procfs v0.16.1 // indirect
 	go.yaml.in/yaml/v2 v2.4.2 // indirect
-	golang.org/x/sys v0.35.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 )

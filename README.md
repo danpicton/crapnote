@@ -5,7 +5,7 @@ A full-stack progressive web app (PWA) notes application.
 | Layer | Technology |
 |---|---|
 | Frontend | Svelte 5 (SvelteKit), Vitest |
-| Backend | Go 1.24, `net/http` stdlib router |
+| Backend | Go 1.27, `net/http` stdlib router |
 | Database | SQLite with FTS5 |
 | Deployment | Single Docker container; Go binary with Svelte output embedded via `go:embed` |
 
@@ -43,7 +43,7 @@ A full-stack progressive web app (PWA) notes application.
 
 ## Prerequisites
 
-- Go 1.24 (`go version`)
+- Go 1.27 (`go version`)
 - gcc / build-essential (required for `mattn/go-sqlite3` CGO)
 - Node 18+ / npm
 - SQLite development headers (`libsqlite3-dev`) — only needed if building from scratch; the bundled amalgamation is used at link time
@@ -71,7 +71,7 @@ make test           # GOTOOLCHAIN=local go test -tags sqlite_fts5 ./...
 | Constraint | Why |
 |---|---|
 | `-tags sqlite_fts5` | Enables FTS5 full-text search in the bundled SQLite. Without it migrations fail at the `notes_fts` virtual table step. |
-| `GOTOOLCHAIN=local` | `golang.org/x/crypto` is pinned at v0.36.0 (the latest version compatible with Go 1.24). Without this flag `go mod tidy` tries to upgrade to a version that requires Go 1.25+ and then attempts to download a new toolchain. |
+| `GOTOOLCHAIN=local` | Uses the installed Go rather than silently downloading another toolchain. Install the version named in `backend/go.mod` or newer. |
 | `CGO_ENABLED=1` | `mattn/go-sqlite3` is CGO-based. Pure-Go alternatives (`modernc.org/sqlite`) were unavailable in the build environment. |
 
 The `Makefile` sets all three automatically. **Always use `make test` / `make build`** rather than bare `go` commands.
@@ -350,6 +350,19 @@ set — compose fails closed rather than shipping default credentials:
 ```bash
 cd deploy && ADMIN_PASSWORD='...' GRAFANA_PASSWORD='...' docker compose up
 ```
+
+### Image releases and updates
+
+Pushing a `vX.Y.Z` tag publishes `ghcr.io/danpicton/crapnote:X.Y.Z` (plus
+`vX.Y.Z` and `latest`). Deploy the `X.Y.Z` tag: the release workflow refuses to
+publish a version twice, so it never changes. Other tag formats are rejected.
+
+- **Dependabot** opens weekly PRs for Go, npm, Docker and GitHub Actions
+  updates. Base images are pinned by digest, so rebuilds get a PR too.
+- **Trivy** (`.github/workflows/image-scan.yml`) scans the image built from each
+  PR, and the published `latest` weekly or on demand. It fails on HIGH or
+  CRITICAL vulnerabilities that have a fix. If the weekly scan fails, merge the
+  fix and cut a new release.
 
 ---
 
