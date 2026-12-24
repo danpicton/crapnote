@@ -6,12 +6,16 @@ BINARY := /tmp/crapnote-server
 # ADMIN_PASSWORD has no default on purpose: the initial admin is seeded into
 # the database on first run, so `make run` refuses to start without one rather
 # than silently creating a well-known admin/admin login.
+# The server inherits ADMIN_USERNAME and ADMIN_PASSWORD from the environment.
+# Never expand $(ADMIN_PASSWORD) in a recipe: make would print it, and any `$`,
+# quote or space in it would be mangled before it reached the server.
 ADMIN_USERNAME          ?= admin
 PUBLIC_SYNC_INTERVAL_MS ?= 20000
-export PUBLIC_SYNC_INTERVAL_MS
+export ADMIN_USERNAME PUBLIC_SYNC_INTERVAL_MS
 
 .PHONY: build run require-admin-password test-e2e test-backend test-frontend \
-        ci ci-full lint-backend lint-frontend check-frontend build-cli test-cli
+        ci ci-full lint-backend lint-frontend check-frontend build-frontend \
+        build-cli test-cli check-extension test-extension build-extension
 
 ## build: build frontend + backend (delegates to backend/Makefile)
 build:
@@ -19,7 +23,7 @@ build:
 	cp backend/server $(BINARY)
 
 require-admin-password:
-	@test -n "$(ADMIN_PASSWORD)" || { \
+	@test -n "$$ADMIN_PASSWORD" || { \
 		echo "ERROR: ADMIN_PASSWORD is not set. The initial admin is seeded"; \
 		echo "into the database on first run — set a strong password, e.g.:"; \
 		echo "  ADMIN_PASSWORD='...' make run"; \
@@ -27,8 +31,6 @@ require-admin-password:
 
 ## run: build then run the embedded binary (production path)
 run: require-admin-password build
-	ADMIN_USERNAME=$(ADMIN_USERNAME) \
-	ADMIN_PASSWORD=$(ADMIN_PASSWORD) \
 	$(BINARY)
 
 ## build-cli: build the crapnote CLI (pure Go, static — cross-compile with GOOS/GOARCH)
@@ -37,9 +39,9 @@ build-cli:
 	cd cli && CGO_ENABLED=0 go build -trimpath \
 		-ldflags "-s -w -X main.version=$(CLI_VERSION)" -o crapnote ./cmd/crapnote
 
-## test-cli: vet + test the CLI module
+## test-cli: vet + test the CLI module (with -race, matches CI)
 test-cli:
-	cd cli && go vet ./... && go test ./...
+	cd cli && go vet ./... && go test -race ./...
 
 ## test-e2e: build everything then run Playwright tests
 test-e2e: build
@@ -70,8 +72,26 @@ lint-frontend:
 check-frontend:
 	cd frontend && npm run check
 
-## ci: fast CI parity — lint + typecheck + unit tests (no e2e, no docker build)
-ci: lint-backend test-backend test-cli lint-frontend check-frontend test-frontend
+## build-frontend: production frontend build (not copied into the embed dir)
+build-frontend:
+	cd frontend && npm run build
+
+## check-extension: type-check the browser extension
+check-extension:
+	cd extension && npm run check
+
+## test-extension: run the extension's Vitest unit tests
+test-extension:
+	cd extension && npm test
+
+## build-extension: build the extension for Chrome and Firefox
+build-extension:
+	cd extension && npm run build
+
+## ci: fast CI parity — lint, typecheck, unit tests, builds (no e2e, no docker build)
+ci: lint-backend test-backend build-cli test-cli \
+    lint-frontend check-frontend test-frontend build-frontend \
+    check-extension test-extension build-extension
 	@echo "✓ make ci passed"
 
 ## ci-full: full CI parity including Playwright e2e
