@@ -283,7 +283,7 @@ See `docs/mcp.md` for the tool surface and how API/CLI/MCP are kept aligned
 via the registry in `backend/internal/apispec` and `docs/api-contract.json`.
 
 Because the CLI lives in a Go submodule (`cli/`), its releases are tagged
-`cli/vX.Y.Z` — mirrored automatically from each root `vX.Y.Z` tag by CI.
+`cli/vX.Y.Z` — `make release` pushes one alongside each root `vX.Y.Z` tag.
 `go install` maps the module's versions to those prefixed tags, so `@latest`
 and pinned installs like `@v1.1.1` resolve to real releases. If
 `crapnote version` prints a `v0.0.0-<date>-<commit>` pseudo-version, the

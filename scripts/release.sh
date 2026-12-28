@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tag the current commit and push the tag, which makes CI publish the image
-# (push-ghcr.yml) and mirror the tag for the CLI (release-cli-tag.yml).
+# Tag the current commit as vX.Y.Z, which makes CI publish the image
+# (push-ghcr.yml), and as cli/vX.Y.Z, which `go install` needs because the CLI
+# is a Go module in a subfolder.
 #
 # Usage: BUMP=major|minor|patch release.sh
 #        VERSION=X.Y.Z          release.sh
@@ -62,9 +63,15 @@ if [[ $version == "$latest" || $(printf '%s\n' "$latest" "$version" | sort -V | 
 fi
 
 tag=v$version
-if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
-    die "tag $tag exists locally but not on origin; push or delete it first"
+cli_tag=cli/$tag
+if grep -q "[[:space:]]refs/tags/$cli_tag\$" <<<"$remote_tags"; then
+    die "tag $cli_tag already exists on origin, without a matching $tag"
 fi
+for name in "$tag" "$cli_tag"; do
+    if git rev-parse --quiet --verify "refs/tags/$name" >/dev/null; then
+        die "tag $name exists locally but not on origin; push or delete it first"
+    fi
+done
 
 ci=$(gh run list --workflow ci.yml --branch main --commit "$commit" --limit 1 \
     --json status,conclusion --jq '.[0] | if (.conclusion // "") != "" then .conclusion else .status // "not run" end') ||
@@ -74,12 +81,14 @@ if [[ $ci != success ]]; then
 fi
 
 echo "Latest release: v$latest"
-echo "New release:    $tag"
+echo "New release:    $tag and $cli_tag"
 echo "Commit:         $(git log -1 --format='%h %s')"
 read -r -p "Tag and push $tag? This publishes the image. [y/N] " answer || answer=
 [[ $answer == [yY] ]] || die "Aborted, nothing was tagged"
 
 git tag -a "$tag" -m "$tag"
-git push origin "refs/tags/$tag" ||
-    die "push failed; $tag exists locally. Retry with: git push origin refs/tags/$tag"
-echo "Pushed $tag. Follow the build with: gh run list --workflow push-ghcr.yml"
+git tag -a "$cli_tag" -m "$cli_tag"
+# Atomic: origin takes both tags or neither.
+git push --atomic origin "refs/tags/$tag" "refs/tags/$cli_tag" ||
+    die "push failed; the tags exist locally. Retry with: git push --atomic origin refs/tags/$tag refs/tags/$cli_tag"
+echo "Pushed $tag and $cli_tag. Follow the build with: gh run list --workflow push-ghcr.yml"

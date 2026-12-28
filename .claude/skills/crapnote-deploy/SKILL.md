@@ -32,16 +32,15 @@ Manifests in `deploy/k8s/`:
 
 ## Releases
 
-Cut a release with a **lightweight** tag, matching existing history — do not use `git tag -a`:
+The operator cuts releases from an up-to-date `main`, as GitHub only lets a repository admin create `v*` tags:
 
 ```
-git tag vX.Y.Z <sha> && git push origin vX.Y.Z
+make release BUMP=major|minor|patch   # or VERSION=X.Y.Z
 ```
 
-CI then mirrors it to `cli/vX.Y.Z` (`.github/workflows/release-cli-tag.yml`). Verify both landed
-with `git ls-remote --tags origin`. The CLI's `version` command reads the module version from the
-prefixed tag, so a root tag whose mirror failed leaves `go install @latest` on the previous version
-— push `cli/vX.Y.Z` by hand if so.
+This pushes two tags together: `vX.Y.Z`, which publishes the image, and `cli/vX.Y.Z`, which `go install` reads
+because the CLI is a Go module in a subfolder. Do not push either tag by hand: without its `cli/` twin, a release
+leaves `go install @latest` on the previous version.
 
 ## Environment variables
 
