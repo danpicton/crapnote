@@ -3,7 +3,7 @@
 BINARY := /tmp/crapnote-server
 
 GO_TAGS     := sqlite_fts5
-# Only vX.Y.Z tags: CI mirrors each one as cli/vX.Y.Z on the same commit.
+# Only vX.Y.Z tags: each release also has a cli/vX.Y.Z tag on the same commit.
 GIT_VERSION := $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)
 CLI_VERSION ?= $(GIT_VERSION)
 UI_EMBED    := backend/cmd/server/ui/build

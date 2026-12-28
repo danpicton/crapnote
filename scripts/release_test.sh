@@ -56,10 +56,14 @@ fail() {
     failures=$((failures + 1))
 }
 
-published() { git ls-remote --exit-code origin "refs/tags/$1" >/dev/null; }
+# published <tag>: the tag is on origin and points at the released commit.
+published() {
+    [[ $(git --git-dir=../origin.git rev-parse --quiet --verify "refs/tags/$1^{commit}") == $(git rev-parse HEAD) ]]
+}
 
+# expect_release <name> <tag>: must publish the tag and its cli/ twin.
 expect_release() {
-    if [[ $status -eq 0 ]] && published "$2"; then pass "$1"; else fail "$1"; fi
+    if [[ $status -eq 0 ]] && published "$2" && published "cli/$2"; then pass "$1"; else fail "$1"; fi
 }
 
 # expect_refusal <name> <message>: must fail, explain why, and publish nothing.
@@ -121,6 +125,19 @@ refuse "declined prompt" "Aborted" n BUMP=patch
 refuse "failed CI" "CI" y BUMP=patch STUB_CI=failure
 refuse "CI not run" "CI" y BUMP=patch STUB_CI=none
 
+setup v1.2.3 cli/v1.2.4
+refuse "CLI tag already on origin" "cli/v1.2.4 already exists" y BUMP=patch
+
+setup v1.2.3
+git tag cli/v1.2.4
+refuse "CLI tag exists only locally" "cli/v1.2.4 exists locally" y BUMP=patch
+
+setup v1.2.3
+printf '#!/bin/sh\ncase $1 in refs/tags/cli/*) exit 1 ;; esac\n' >../origin.git/hooks/update
+chmod +x ../origin.git/hooks/update
+refuse "origin rejects the CLI tag, so neither is published" "push failed" y BUMP=patch
+
+setup v1.2.3
 echo two >file
 refuse "uncommitted changes" "uncommitted" y BUMP=patch
 git commit -qam "second"
