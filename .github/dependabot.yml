@@ -1,7 +1,8 @@
 version: 2
 
 # Minor and patch updates arrive as one grouped PR per ecosystem; majors get
-# their own PR. The cooldown gives a bad or hijacked release time to be noticed.
+# their own PR, unless they only work together. The cooldown gives a bad or
+# hijacked release time to be noticed.
 # cli/ is not listed because the module has no dependencies.
 updates:
   - package-ecosystem: gomod
@@ -17,8 +18,32 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: "[deps]"
+    ignore:
+      # typescript-eslint does not support anything newer yet.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+    groups:
+      # These need each other's new major versions, so they must move together.
+      sveltekit-major:
+        patterns: ["@sveltejs/*", vite, typescript]
+        update-types: [major]
+      # Both must be the same version.
+      vitest-major:
+        patterns: [vitest, "@vitest/*"]
+        update-types: [major]
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  # Separate, so a hard frontend update does not hold these back.
+  - package-ecosystem: npm
     directories:
-      - /frontend
       - /extension
       - /e2e
     schedule:
@@ -28,6 +53,10 @@ updates:
     commit-message:
       prefix: "[deps]"
     groups:
+      # Both must be the same version.
+      vitest-major:
+        patterns: [vitest, "@vitest/*"]
+        update-types: [major]
       npm-minor-patch:
         update-types: [minor, patch]
 
