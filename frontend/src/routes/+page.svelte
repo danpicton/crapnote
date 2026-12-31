@@ -27,12 +27,12 @@
 	import ShortcutHelp from '$lib/components/ShortcutHelp.svelte';
 	import Editor, { type EditorRef } from '$lib/components/Editor.svelte';
 	import NoteBodyTextSizeSelect from '$lib/components/NoteBodyTextSizeSelect.svelte';
-	import { getAllNotes, getNote, getDirtyNotes, upsertNote, updateCachedNote, deleteNote as deleteOfflineNote, noteFlags } from '$lib/offlineDB';
+	import { getAllNotes, getNote, getDirtyNotes, setStarOrder, upsertNote, updateCachedNote, deleteNote as deleteOfflineNote, noteFlags } from '$lib/offlineDB';
 	import { openOwnedOfflineDB, OfflineOwnershipError } from '$lib/localData';
 	import type { CachedNote } from '$lib/offlineDB';
 	import { syncOfflineChanges, type SyncTrigger, type SyncResult } from '$lib/offlineSync';
 	import { markNoteDeletedOffline, markNoteArchivedOffline, markNoteFlagsOffline } from '$lib/offlineActions';
-	import { sortNotes, reorderPinned, nextPinOrder } from '$lib/noteOrder';
+	import { sortByRecency, sortByStarOrder, reorderStarred } from '$lib/noteOrder';
 	import { finishTitleDraft } from '$lib/titleDraft';
 	import { TitleCommits } from '$lib/titleCommits';
 	import {
@@ -61,7 +61,7 @@
 	import {
 		Bold, Italic, Underline, Quote, Code, FileCode2,
 		List, ListOrdered, ListTodo, Minus, Undo2, Redo2, Image, Link,
-		Plus, Star, Pin, GripVertical, Archive, Trash2, Settings, LogOut,
+		Plus, Star, GripVertical, Archive, Trash2, Settings, LogOut,
 		ChevronRight, Search,
 		CloudUpload, CheckCircle2, Lock, LockOpen, ImageOff, MoreHorizontal,
 		RefreshCw, WifiOff, X,
@@ -134,59 +134,50 @@
 	let pullStartY = 0;
 	let pullAtTop = false;
 
-	// ── Pinned-note drag reordering ──────────────────────────────────────
-	// Only pinned notes are draggable: everything below them is ordered by
-	// last touch, and letting those be dragged would silently fight the next
-	// edit. Pointer events (not HTML5 DnD) so mouse, pen and touch share a
-	// path — the same reason the editor's list handles use them.
-	let pinDragId = $state<number | null>(null);
-	let pinDropIndex = $state(-1);
-	let pinDragOrigin = -1;
-	let pinRows: HTMLElement[] = [];
-	let pinEdgeScroll: EdgeAutoScroll | null = null;
-	let pinLastClientY = 0;
+	// ── Arranging the Starred list ───────────────────────────────────────
+	// The Starred list is the only one with an order of its own; the main list
+	// follows last edit. Pointer events (not HTML5 DnD) so mouse, pen and touch
+	// share a path — the same reason the editor's list handles use them.
+	let dragId = $state<number | null>(null);
+	let dropIndex = $state(-1);
+	let dragOrigin = -1;
+	let dragRows: HTMLElement[] = [];
+	let dragEdgeScroll: EdgeAutoScroll | null = null;
+	let dragLastClientY = 0;
 
 	/**
-	 * Which row shows the drop line, and on which edge. pinDropIndex counts
-	 * slots in the pinned list *without* the row being dragged — the same
-	 * convention dropIndexFromY returns and moveItem consumes.
+	 * Which row shows the drop line, and on which edge. dropIndex counts slots
+	 * in the list *without* the row being dragged — the same convention
+	 * dropIndexFromY returns and moveItem consumes.
 	 */
-	const pinDropTarget = $derived.by(() => {
-		if (pinDragId === null || pinDropIndex < 0) return null;
-		const others = notes.filter((n) => n.pinned && n.id !== pinDragId);
+	const dropTarget = $derived.by(() => {
+		if (dragId === null || dropIndex < 0) return null;
+		const others = notes.filter((n) => n.id !== dragId);
 		if (others.length === 0) return null;
-		if (pinDropIndex < others.length) {
-			return { id: others[pinDropIndex].id, edge: 'before' as const };
+		if (dropIndex < others.length) {
+			return { id: others[dropIndex].id, edge: 'before' as const };
 		}
 		return { id: others[others.length - 1].id, edge: 'after' as const };
 	});
 
-	function pinnedIds(): number[] {
-		return notes.filter((n) => n.pinned).map((n) => n.id);
-	}
-
-	function onPinDragStart(e: PointerEvent, noteId: number) {
-		// Reordering is a server write; there is no offline replay for it.
-		if (!pinDragEnabled) return;
+	function onRowDragStart(e: PointerEvent, noteId: number) {
 		if (e.button !== 0) return;
 
-		const rows = Array.from(
-			noteListEl?.querySelectorAll<HTMLElement>('li.note-item.pinned') ?? []
-		);
+		const rows = Array.from(noteListEl?.querySelectorAll<HTMLElement>('li.note-item') ?? []);
 		const index = rows.findIndex((el) => el.dataset.noteId === String(noteId));
 		if (index < 0 || rows.length < 2) return;
 
 		e.preventDefault();
 		e.stopPropagation();
-		pinRows = rows;
-		pinDragOrigin = index;
-		pinDropIndex = index;
-		pinDragId = noteId;
-		pinLastClientY = e.clientY;
-		pinEdgeScroll = createEdgeAutoScroll({
+		dragRows = rows;
+		dragOrigin = index;
+		dropIndex = index;
+		dragId = noteId;
+		dragLastClientY = e.clientY;
+		dragEdgeScroll = createEdgeAutoScroll({
 			scroller: findScrollParent(rows[index]),
-			getClientY: () => pinLastClientY,
-			onScroll: refreshPinDropTarget,
+			getClientY: () => dragLastClientY,
+			onScroll: refreshDropTarget,
 		});
 		try {
 			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -196,55 +187,88 @@
 	}
 
 	/** Recompute the drop slot from the pointer's last known position. */
-	function refreshPinDropTarget() {
-		pinDropIndex = dropIndexFromY(
-			pinRows.map((el) => {
+	function refreshDropTarget() {
+		dropIndex = dropIndexFromY(
+			dragRows.map((el) => {
 				const r = el.getBoundingClientRect();
 				return { top: r.top, height: r.height };
 			}),
-			pinDragOrigin,
-			pinLastClientY
+			dragOrigin,
+			dragLastClientY
 		);
 	}
 
-	function onPinDragMove(e: PointerEvent) {
-		if (pinDragId === null) return;
+	function onRowDragMove(e: PointerEvent) {
+		if (dragId === null) return;
 		e.preventDefault();
-		pinLastClientY = e.clientY;
-		refreshPinDropTarget();
+		dragLastClientY = e.clientY;
+		refreshDropTarget();
 		// Dragging to the edge of a long list has to scroll it, or only the
-		// pinned notes already on screen would be reachable.
-		pinEdgeScroll?.start();
+		// notes already on screen would be reachable.
+		dragEdgeScroll?.start();
 	}
 
-	function endPinDrag() {
-		pinEdgeScroll?.stop();
-		pinEdgeScroll = null;
-		pinDragId = null;
-		pinDropIndex = -1;
-		pinDragOrigin = -1;
-		pinRows = [];
+	function endRowDrag() {
+		dragEdgeScroll?.stop();
+		dragEdgeScroll = null;
+		dragId = null;
+		dropIndex = -1;
+		dragOrigin = -1;
+		dragRows = [];
 	}
 
-	async function onPinDragEnd(e: PointerEvent) {
-		if (pinDragId === null) return;
+	function onRowDragEnd(e: PointerEvent) {
+		if (dragId === null) return;
 		e.preventDefault();
-		const from = pinDragOrigin;
-		const to = pinDropIndex;
-		endPinDrag();
-		if (to < 0 || to === from) return;
+		const from = dragOrigin;
+		const to = dropIndex;
+		endRowDrag();
+		if (to >= 0) moveStarredNote(from, to);
+	}
 
-		const previous = notes;
-		// Optimistic: the list snaps into place, then the order is persisted.
-		notes = reorderPinned(notes, from, to);
+	/** The keyboard route to the same reorder, from a focused handle. */
+	async function onGripKeydown(e: KeyboardEvent, noteId: number) {
+		if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+		// The page's own arrow shortcut would open the neighbouring note.
+		e.preventDefault();
+		e.stopPropagation();
+		const grip = e.currentTarget as HTMLElement;
+		const from = notes.findIndex((n) => n.id === noteId);
+		moveStarredNote(from, e.key === 'ArrowUp' ? from - 1 : from + 1);
+		// Moving the row in the DOM can drop focus; keep it for the next press.
+		await tick();
+		grip.focus();
+		grip.scrollIntoView?.({ block: 'nearest' });
+	}
+
+	// Saves run one at a time, so quick successive moves can't land out of order.
+	let starOrderSave: Promise<void> = Promise.resolve();
+
+	function moveStarredNote(from: number, to: number) {
+		const moved = reorderStarred(notes, from, to);
+		if (moved === notes) return;
+		notes = moved; // optimistic: the row snaps into place, then it is saved
 		invalidateList(); // in-flight list loads carry the old order
+		const ids = moved.map((n) => n.id);
+		starOrderSave = starOrderSave.then(() => saveStarOrder(ids));
+	}
+
+	async function saveStarOrder(ids: number[]) {
 		try {
-			await api.notes.reorderPins(pinnedIds());
+			await api.notes.reorderStarred(ids);
 		} catch {
-			// Roll back to what the server last told us, then re-fetch so the
-			// list can't drift from the stored order.
-			notes = previous;
-			void loadNotes();
+			// Show what the server still has rather than an order it refused.
+			await loadNotes();
+			return;
+		}
+		const db = await openOwnedCache();
+		if (!db) return;
+		try {
+			await setStarOrder(db, ids);
+		} catch {
+			// The next full list load refreshes the cached positions anyway.
+		} finally {
+			db.close();
 		}
 	}
 
@@ -257,9 +281,9 @@
 	}
 
 	// Resting offsets for the swipe panels, sized to the actions each holds:
-	// pin + star + lock on the left, archive + delete on the right.
+	// star + lock on the left, archive + delete on the right.
 	const SWIPE_BTN_W = 64;
-	const SWIPE_LEFT_REST = SWIPE_BTN_W * 3;
+	const SWIPE_LEFT_REST = SWIPE_BTN_W * 2;
 	const SWIPE_RIGHT_REST = SWIPE_BTN_W * 2;
 
 	function onSwipeMove(e: TouchEvent, noteId: number) {
@@ -296,9 +320,9 @@
 
 	// Pull-to-sync touch handlers
 	function onListTouchStart(e: TouchEvent) {
-		// A pinned note being dragged downwards is a reorder, not a pull —
+		// A starred note being dragged downwards is a reorder, not a pull —
 		// letting both run would drag the sync banner open under the note.
-		if (pinDragId !== null) { pullAtTop = false; return; }
+		if (dragId !== null) { pullAtTop = false; return; }
 		pullStartY = e.touches[0].clientY;
 		pullAtTop = (noteListEl?.scrollTop ?? 0) === 0;
 	}
@@ -306,7 +330,7 @@
 	function onListTouchMove(e: TouchEvent) {
 		// The drag can begin after the touch did (the pointer has to move
 		// before it is a drag), so re-check rather than trusting pullAtTop.
-		if (pinDragId !== null) { pullAtTop = false; pullY = 0; return; }
+		if (dragId !== null) { pullAtTop = false; pullY = 0; return; }
 		if (!pullAtTop) return;
 		const dy = e.touches[0].clientY - pullStartY;
 		if (dy <= 0) { pullY = 0; return; }
@@ -315,7 +339,7 @@
 	}
 
 	async function onListTouchEnd() {
-		if (pinDragId !== null) { pullY = 0; return; }
+		if (dragId !== null) { pullY = 0; return; }
 		if (pullY >= 56) {
 			pullY = 0;
 			await heartbeatSync('manual');
@@ -425,14 +449,10 @@
 	let starredOnly = $state(false);
 
 	/**
-	 * Dragging needs the full pinned set in view. Under a search/tag/starred
-	 * filter the list is a subset, so a drag could only ever express an order
-	 * over the pinned notes that happen to be visible — and reordering is a
-	 * property of the whole list, not of the current view.
+	 * The order belongs to the whole Starred list, so it can only be arranged
+	 * with all of it in view, and saving it needs the server.
 	 */
-	let pinDragEnabled = $derived(
-		isOnline && !search && activeTagId === null && !starredOnly
-	);
+	let canArrange = $derived(starredOnly && isOnline && !search && activeTagId === null);
 	let showTagsPanel = $state(false);
 	// Note action menu
 	let showNoteMenu = $state(false);
@@ -557,6 +577,14 @@
 		};
 	}
 
+	/** Puts a list in the order of the current view. */
+	function sortForView<T extends { starred: boolean; star_order?: number }>(
+		list: T[],
+		updatedAt: (n: T) => string
+	): T[] {
+		return starredOnly ? sortByStarOrder(list, updatedAt) : sortByRecency(list, updatedAt);
+	}
+
 	async function loadFromCache(): Promise<Note[]> {
 		const db = await openOwnedCache();
 		if (!db) return [];
@@ -574,8 +602,7 @@
 				n.title.toLowerCase().includes(term) || n.body.toLowerCase().includes(term)
 			);
 		}
-		// Pinned first in their drag order, then most recently updated.
-		return sortNotes(filtered, (n) => n.local_updated_at).map(cachedToNote);
+		return sortForView(filtered, (n) => n.local_updated_at).map(cachedToNote);
 	}
 
 	/**
@@ -615,13 +642,13 @@
 
 		const toKeep = new Set<number>();
 		let count = 0;
-		// Sort by updated_at DESC then include pinned regardless of rank
+		// Sort by updated_at DESC then include starred regardless of rank
 		const byDate = [...serverNotes].sort(
 			(a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 		);
 		for (const note of byDate) {
 			if (count < OFFLINE_NOTES_COUNT) { toKeep.add(note.id); count++; }
-			if (note.pinned) toKeep.add(note.id); // always cache pinned notes
+			if (note.starred) toKeep.add(note.id); // always cache starred notes
 		}
 
 		for (const note of serverNotes) {
@@ -676,7 +703,7 @@
 		const db = await openOwnedCache();
 		// No usable cache: show the server list as-is rather than overlaying
 		// local content that may not be this user's.
-		if (!db) return sortNotes(serverNotes, (n) => n.updated_at);
+		if (!db) return sortForView(serverNotes, (n) => n.updated_at);
 		const cached = await getAllNotes(db);
 		db.close();
 
@@ -696,19 +723,22 @@
 				const d = dirtyById.get(n.id);
 				if (!d) return n;
 				// The desired local state wins, falling back to the server's for
-				// anything the cache entry doesn't carry. pin_order matters
-				// here: a note pinned offline holds a client-assigned slot the
-				// server hasn't seen, and without it the note would sort by the
-				// server's stale 0 instead of at the top.
+				// anything the cache entry doesn't carry (star_order included:
+				// a note starred offline holds a slot the server hasn't seen).
 				const flags = d.flags_dirty ? noteFlags(d, n) : {};
 				if (!d.is_dirty) return { ...n, ...flags };
 				return { ...n, ...flags, title: d.title, body: d.body, updated_at: d.local_updated_at };
-			});
+			})
+			// Unstarred offline, but the server hasn't been told yet.
+			.filter((n) => !starredOnly || n.starred);
 
-		// Include offline-created notes (not yet on the server) — apply the
-		// same filters the server query applies so the list stays consistent.
+		// Include what the server's answer can't know about yet: offline-created
+		// notes and, in the Starred view, offline stars. Apply the same filters
+		// the server query applies so the list stays consistent.
+		const served = new Set(serverNotes.map((n) => n.id));
 		for (const c of cached) {
-			if (!c.is_new || c.deleted_offline || c.archived_offline) continue;
+			const starredOffline = starredOnly && !!c.flags_dirty && !served.has(c.id);
+			if (!(c.is_new || starredOffline) || c.deleted_offline || c.archived_offline) continue;
 			if (starredOnly && !c.starred) continue;
 			if (activeTagId !== null && !c.tags.some((t) => t.id === activeTagId)) continue;
 			if (search) {
@@ -718,8 +748,7 @@
 			merged.push(cachedToNote(c));
 		}
 
-		// Re-sort: pinned first in their drag order, then most recently updated.
-		return sortNotes(merged, (n) => n.updated_at);
+		return sortForView(merged, (n) => n.updated_at);
 	}
 
 	// Monotonic token guarding the notes list against stale writes. Every new
@@ -1099,6 +1128,27 @@
 		titleInput?.select();
 	}
 
+	/** Back to the unfiltered list. Returns whether there was a filter to clear. */
+	function clearFilters(): boolean {
+		const filtered = !!search || activeTagId !== null || starredOnly || showTagsPanel;
+		search = '';
+		activeTagId = null;
+		starredOnly = false;
+		showTagsPanel = false;
+		return filtered;
+	}
+
+	/** Puts a just-created note at the top of the list and opens it. A filtered
+	 * view would hide it, and with it the editor, so the filter goes. */
+	function showCreatedNote(note: Note) {
+		invalidateList(); // invalidate in-flight list loads that predate the note
+		const wasFiltered = clearFilters();
+		notes = [note, ...notes];
+		selectedId = note.id;
+		noteTags = [];
+		if (wasFiltered) void loadNotes();
+	}
+
 	async function createNoteOffline() {
 		const db = await openOwnedCache();
 		if (!db) { reportOfflineWriteRefused(); return; }
@@ -1107,7 +1157,7 @@
 		const title = defaultNoteTitle();
 		const cached: CachedNote = {
 			id: tempId, title, body: '',
-			starred: false, pinned: false, tags: [],
+			starred: false, tags: [],
 			server_updated_at: now, local_updated_at: now,
 			is_dirty: true, is_new: true,
 		};
@@ -1115,13 +1165,10 @@
 		db.close();
 		const offlineNote: Note = {
 			id: tempId, title, body: '',
-			starred: false, pinned: false, archived: false, locked: false,
+			starred: false, archived: false, locked: false,
 			created_at: now, updated_at: now,
 		};
-		invalidateList(); // invalidate in-flight list loads that predate the note
-		notes = [offlineNote, ...notes];
-		selectedId = tempId;
-		noteTags = [];
+		showCreatedNote(offlineNote);
 		if (isMobile()) { goto(`/notes/${tempId}?new=1`); return; }
 		await focusTitleInput();
 	}
@@ -1134,15 +1181,7 @@
 		}
 		try {
 			const note = await api.notes.create(defaultNoteTitle());
-			invalidateList(); // invalidate in-flight list loads that predate the note
-			const firstUnpinned = notes.findIndex((n) => !n.pinned);
-			if (firstUnpinned === -1) {
-				notes = [...notes, note];
-			} else {
-				notes = [...notes.slice(0, firstUnpinned), note, ...notes.slice(firstUnpinned)];
-			}
-			selectedId = note.id;
-			noteTags = [];
+			showCreatedNote(note);
 			if (isMobile()) { goto(`/notes/${note.id}?new=1`); return; }
 			await focusTitleInput();
 		} catch {
@@ -1158,17 +1197,24 @@
 		showTagPopover = false;
 		showNoteMenu = false;
 		showHeadingsMenu = false;
+		await loadNoteTags(id);
+	}
+
+	/** Loads the open note's tags. A slow answer for a note that is no longer
+	 * open is dropped, so one note never shows another's tags. */
+	async function loadNoteTags(id: number) {
+		const show = (tags: Tag[]) => { if (selectedId === id) noteTags = tags; };
 		try {
-			noteTags = await api.tags.listForNote(id);
+			show(await api.tags.listForNote(id));
 		} catch (err) {
 			// Offline — use the tags cached with the note, if any. A genuine
 			// server rejection still surfaces.
 			if (!(err instanceof OfflineError)) throw err;
 			const db = await openOwnedCache();
-			if (!db) { noteTags = []; return; }
+			if (!db) { show([]); return; }
 			const cached = await getNote(db, id);
 			db.close();
-			noteTags = (cached?.tags ?? []).map((t) => ({ ...t, note_count: 0 }));
+			show((cached?.tags ?? []).map((t) => ({ ...t, note_count: 0 })));
 		}
 	}
 
@@ -1180,9 +1226,7 @@
 		const dup = await api.notes.create((note.title || 'Untitled') + ' (copy)');
 		if (note.body) await api.notes.update(dup.id, { body: note.body });
 		dup.body = note.body;
-		const firstUnpinned = notes.findIndex(n => !n.pinned);
-		notes = firstUnpinned === -1 ? [...notes, dup] : [...notes.slice(0, firstUnpinned), dup, ...notes.slice(firstUnpinned)];
-		selectedId = dup.id;
+		showCreatedNote(dup);
 	}
 
 	function toggleTagsTab() {
@@ -1215,10 +1259,7 @@
 
 	async function goHome() {
 		commitTitleDraft();
-		search = '';
-		activeTagId = null;
-		starredOnly = false;
-		showTagsPanel = false;
+		clearFilters();
 		editorFocused = false;
 		showHeadingsMenu = false;
 		selectedId = null;
@@ -1391,7 +1432,7 @@
 	}
 
 	/**
-	 * Offline fallback shared by the star/pin/lock toggles: flip the flag
+	 * Offline fallback shared by the star/lock toggles: flip the flag
 	 * locally, record the desired state in IndexedDB for sync to reconcile
 	 * on reconnect, and return the toggled note for the caller's list
 	 * update. A genuine server rejection still surfaces.
@@ -1399,18 +1440,12 @@
 	async function toggleFlagOffline(
 		err: unknown,
 		id: number,
-		flag: 'starred' | 'pinned' | 'locked'
+		flag: 'starred' | 'locked'
 	): Promise<Note | null> {
 		if (!(err instanceof OfflineError)) throw err;
 		const note = notes.find((n) => n.id === id);
 		if (!note) return null;
 		const toggled: Note = { ...note, [flag]: !note[flag] };
-		if (flag === 'pinned') {
-			// Online, the server assigns the top slot (MIN(pin_order) - 1) on
-			// pin and clears it on unpin. Offline nothing does, so the note
-			// would keep its stale 0 and sort below notes pinned earlier.
-			toggled.pin_order = toggled.pinned ? nextPinOrder(notes) : 0;
-		}
 		try {
 			await markNoteFlagsOffline(auth.user?.id ?? null, toggled, flag);
 		} catch (e) {
@@ -1423,6 +1458,9 @@
 	}
 
 	async function toggleStar(id: number) {
+		const inStarredList = starredOnly;
+		// Unstarring from the Starred list takes the note out of it.
+		if (inStarredList) id = await finishTitleForNote(id);
 		let updated: Note | null;
 		try {
 			updated = await api.notes.toggleStar(id);
@@ -1430,30 +1468,14 @@
 			updated = await toggleFlagOffline(err, id, 'starred');
 		}
 		if (!updated) return;
+		if (inStarredList && starredOnly && !updated.starred) {
+			removeNoteFromList(updated.id);
+			return;
+		}
 		invalidateList(); // invalidate in-flight list loads carrying the old state
 		notes = notes.map((n) => (n.id === updated.id
 			? preservePendingTitle({ ...updated, title: n.title })
 			: n));
-	}
-
-	async function togglePin(id: number) {
-		let updated: Note | null;
-		try {
-			updated = await api.notes.togglePin(id);
-		} catch (err) {
-			updated = await toggleFlagOffline(err, id, 'pinned');
-		}
-		if (!updated) return;
-		invalidateList(); // invalidate in-flight list loads carrying the old state
-		// A freshly pinned note claims the top slot — server-side when online,
-		// via nextPinOrder when not — so re-sorting on the shared comparator
-		// puts it at the top and leaves the rest as they were.
-		notes = sortNotes(
-			notes.map((n) => (n.id === updated.id
-				? preservePendingTitle({ ...updated, title: n.title })
-				: n)),
-			(n) => n.updated_at
-		);
 	}
 
 	/** Drain the target note's draft/queue before an action can make it read-only
@@ -1487,12 +1509,15 @@
 			: n));
 	}
 
-	/** Remove a note from the visible list after an archive/delete. */
+	/** Remove a note that no longer belongs in the visible list, and open the
+	 * first one left if it was the note on screen. */
 	function removeNoteFromList(id: number) {
 		invalidateList(); // invalidate any in-flight list load fetched pre-removal
 		notes = notes.filter((n) => n.id !== id);
 		if (selectedId === id) {
 			selectedId = notes.length > 0 ? notes[0].id : null;
+			noteTags = [];
+			if (selectedId !== null) void loadNoteTags(selectedId);
 		}
 	}
 
@@ -1798,27 +1823,26 @@
 				<li
 					class={['note-item', {
 						selected: note.id === selectedId,
-						pinned: note.pinned,
-						'pin-draggable': note.pinned && pinDragEnabled,
-						'pin-dragging': pinDragId === note.id,
-						'pin-drop-before': pinDropTarget?.id === note.id && pinDropTarget.edge === 'before',
-						'pin-drop-after': pinDropTarget?.id === note.id && pinDropTarget.edge === 'after',
+						arrangeable: canArrange,
+						'row-dragging': dragId === note.id,
+						'row-drop-before': dropTarget?.id === note.id && dropTarget.edge === 'before',
+						'row-drop-after': dropTarget?.id === note.id && dropTarget.edge === 'after',
 					}]}
 					data-note-id={note.id}
 					style="--swipe-x: {swipeX[note.id] ?? 0}px"
 				>
-					{#if note.pinned && pinDragEnabled && (swipeX[note.id] ?? 0) === 0}
-						<!-- Only pinned notes reorder by hand; the rest follow last touch. -->
+					{#if canArrange && (swipeX[note.id] ?? 0) === 0}
 						<span
-							class="pin-drag-handle"
+							class="row-grip"
 							role="button"
-							tabindex="-1"
+							tabindex="0"
 							title="Drag to reorder"
-							aria-label="Reorder pinned note {note.title || 'Untitled'}"
-							onpointerdown={(e) => onPinDragStart(e, note.id)}
-							onpointermove={onPinDragMove}
-							onpointerup={(e) => void onPinDragEnd(e)}
-							onpointercancel={endPinDrag}
+							aria-label="Move {note.title || 'Untitled'}. Use the up and down arrow keys."
+							onkeydown={(e) => void onGripKeydown(e, note.id)}
+							onpointerdown={(e) => onRowDragStart(e, note.id)}
+							onpointermove={onRowDragMove}
+							onpointerup={onRowDragEnd}
+							onpointercancel={endRowDrag}
 						>
 							<GripVertical size={16} aria-hidden="true" />
 						</span>
@@ -1826,14 +1850,6 @@
 
 					<!-- Mobile swipe action panels -->
 					<div class={['mob-swipe-left', { 'mob-swipe-visible': (swipeX[note.id] ?? 0) > 4 }]}>
-						<button
-							class="mob-swipe-btn mob-swipe-pin"
-							onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void togglePin(note.id); }}
-							aria-label="{note.pinned ? 'Unpin' : 'Pin'} note"
-						>
-							<Pin size={20} aria-hidden="true" />
-							<span>{note.pinned ? 'Unpin' : 'Pin'}</span>
-						</button>
 						<button
 							class="mob-swipe-btn mob-swipe-star"
 							onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void toggleStar(note.id); }}
@@ -1891,9 +1907,6 @@
 							<div class="note-row-top">
 								<span class={['note-title', { untitled: !note.title }]}>{note.title || 'Untitled'}</span>
 								<span class="note-meta-icons">
-									{#if note.pinned}
-										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void togglePin(note.id); }} title="Unpin" aria-label="Unpin"><Pin size={11} /></button>
-									{/if}
 									{#if note.starred}
 										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void toggleStar(note.id); }} title="Unstar" aria-label="Unstar"><Star size={11} /></button>
 									{/if}
@@ -1916,9 +1929,6 @@
 						<div class="note-hover-actions">
 							{#if !note.starred}
 								<button class="act-btn" onclick={() => void toggleStar(note.id)} title="Star"><Star size={12} /></button>
-							{/if}
-							{#if !note.pinned}
-								<button class="act-btn" onclick={() => void togglePin(note.id)} title="Pin"><Pin size={12} /></button>
 							{/if}
 							{#if !note.locked}
 								<button class="act-btn" onclick={() => void toggleLock(note.id)} title="Lock"><LockOpen size={12} /></button>
@@ -2096,9 +2106,6 @@
 							{#if showNoteMenu}
 								<div class="note-menu-backdrop" onclick={() => (showNoteMenu = false)} role="presentation"></div>
 								<div class="note-menu" role="menu">
-									<button class="note-menu-item" role="menuitem" onclick={() => { togglePin(selectedNote.id); showNoteMenu = false; }}>
-										<Pin size={13} />{selectedNote.pinned ? 'Unpin note' : 'Pin note'}
-									</button>
 									<button class="note-menu-item" role="menuitem" onclick={() => duplicateNote(selectedNote.id)}>
 										<Plus size={13} />Duplicate note
 									</button>
@@ -2553,8 +2560,8 @@
 	}
 	.note-item.selected { background: var(--bg-select); box-shadow: inset 2px 0 0 var(--accent); }
 
-	/* ── Pinned-note drag reordering ── */
-	.pin-drag-handle {
+	/* ── Arranging the Starred list ── */
+	.row-grip {
 		position: absolute;
 		left: 2px;
 		top: 0.625rem;
@@ -2572,23 +2579,23 @@
 		transition: opacity 0.12s;
 	}
 	/* Widen the hit area without moving the grip. */
-	.pin-drag-handle::after {
+	.row-grip::after {
 		content: '';
 		position: absolute;
 		inset: -12px -8px;
 	}
-	.note-item.pinned:hover .pin-drag-handle,
-	.note-item.pin-dragging .pin-drag-handle { opacity: 0.6; }
-	.pin-drag-handle:active { cursor: grabbing; opacity: 0.9; }
+	.note-item:hover .row-grip,
+	.note-item.row-dragging .row-grip { opacity: 0.6; }
+	.row-grip:active { cursor: grabbing; opacity: 0.9; }
 	/* Touch devices never hover, so a hover-only grip would be undraggable. */
 	@media (hover: none) {
-		.pin-drag-handle { opacity: 0.55; }
+		.row-grip { opacity: 0.55; }
 	}
 
-	.note-item.pin-dragging { opacity: 0.45; }
+	.note-item.row-dragging { opacity: 0.45; }
 
-	.note-item.pin-drop-before::before,
-	.note-item.pin-drop-after::after {
+	.note-item.row-drop-before::before,
+	.note-item.row-drop-after::after {
 		content: '';
 		position: absolute;
 		left: 0;
@@ -2599,8 +2606,8 @@
 		pointer-events: none;
 		z-index: 3;
 	}
-	.note-item.pin-drop-before::before { top: -1px; }
-	.note-item.pin-drop-after::after { bottom: -1px; }
+	.note-item.row-drop-before::before { top: -1px; }
+	.note-item.row-drop-after::after { bottom: -1px; }
 	.note-item:not(.selected):hover { background: var(--bg-hover); }
 
 	.note-btn {
@@ -3299,7 +3306,7 @@
 			box-shadow: none;
 		}
 
-		/* Pinned drag handle: a full-height grip strip down the left edge, so
+		/* Drag handle: a full-height grip strip down the left edge, so
 		   a thumb can find it without aiming. The row's text is indented to
 		   clear it, so grabbing the grip never competes with tapping the note
 		   open. Nothing is clipped by the row's overflow:hidden either.
@@ -3310,7 +3317,7 @@
 		   between the 22.5px line box and the 20px icon. The hit area stays
 		   the full strip: ::after is positioned against the padding box, so
 		   the padding that drops the icon does not shrink it. */
-		.pin-drag-handle {
+		.row-grip {
 			left: 0;
 			top: 0;
 			bottom: 0;
@@ -3319,9 +3326,9 @@
 			align-items: flex-start;
 			padding-top: 17px;
 		}
-		.pin-drag-handle::after { inset: 0; }
-		.pin-drag-handle :global(svg) { width: 20px; height: 20px; }
-		.note-item.pin-draggable .note-btn { padding-left: 40px; }
+		.row-grip::after { inset: 0; }
+		.row-grip :global(svg) { width: 20px; height: 20px; }
+		.note-item.arrangeable .note-btn { padding-left: 40px; }
 
 		/* Swipe action panels */
 		.mob-swipe-left,
@@ -3354,7 +3361,6 @@
 			font-weight: 600;
 			letter-spacing: 0.3px;
 		}
-		.mob-swipe-pin    { background: var(--gesture-pin); }
 		.mob-swipe-star   { background: var(--gesture-star); }
 		.mob-swipe-lock   { background: var(--gesture-lock); }
 		.mob-swipe-archive { background: var(--gesture-archive); }

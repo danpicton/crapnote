@@ -10,7 +10,6 @@ const serverNote = (overrides: Partial<Note> = {}): Note => ({
 	title: 'T',
 	body: 'B',
 	starred: false,
-	pinned: false,
 	archived: false,
 	locked: false,
 	created_at: '2024-01-01T00:00:00Z',
@@ -41,7 +40,7 @@ describe('markNoteDeletedOffline', () => {
 	it('flags an already-cached server note for delete replay', async () => {
 		const db = await openOfflineDB();
 		await upsertNote(db, {
-			id: 10, title: 'Cached', body: 'Body', starred: false, pinned: false, tags: [],
+			id: 10, title: 'Cached', body: 'Body', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
 		});
@@ -71,7 +70,7 @@ describe('markNoteDeletedOffline', () => {
 	it('discards an offline-created note entirely (nothing to replay)', async () => {
 		const db = await openOfflineDB();
 		await upsertNote(db, {
-			id: -99, title: 'Temp', body: '', starred: false, pinned: false, tags: [],
+			id: -99, title: 'Temp', body: '', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: true, is_new: true,
 		});
@@ -97,7 +96,7 @@ describe('markNoteArchivedOffline', () => {
 	it('flags a server note for archive replay, keeping local edits', async () => {
 		const db = await openOfflineDB();
 		await upsertNote(db, {
-			id: 10, title: 'Edited offline', body: 'New body', starred: false, pinned: false, tags: [],
+			id: 10, title: 'Edited offline', body: 'New body', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			is_dirty: true, is_new: false,
 		});
@@ -127,7 +126,7 @@ describe('markNoteArchivedOffline', () => {
 	it('keeps is_new on an offline-created note so sync creates it before archiving', async () => {
 		const db = await openOfflineDB();
 		await upsertNote(db, {
-			id: -50, title: 'Temp', body: 'B', starred: false, pinned: false, tags: [],
+			id: -50, title: 'Temp', body: 'B', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: true, is_new: true,
 		});
@@ -147,7 +146,7 @@ describe('markNoteFlagsOffline', () => {
 	it('records the desired flag state and marks flags_dirty, preserving content state', async () => {
 		const db = await openOfflineDB();
 		await upsertNote(db, {
-			id: 10, title: 'T', body: 'B', starred: false, pinned: false, locked: true, tags: [],
+			id: 10, title: 'T', body: 'B', starred: false, locked: true, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
 		});
@@ -167,6 +166,28 @@ describe('markNoteFlagsOffline', () => {
 		expect(cached?.title).toBe('T');
 	});
 
+	it('puts a note starred offline at the end of the starred list', async () => {
+		const db = await openOfflineDB();
+		for (const [id, starred, star_order] of [[10, false, 0], [11, true, 4], [12, true, 2]] as const) {
+			await upsertNote(db, {
+				id, title: 'T', body: 'B', starred, star_order, tags: [],
+				server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
+				is_dirty: false, is_new: false,
+			});
+		}
+
+		await markNoteFlagsOffline(OWNER, serverNote({ id: 10, starred: true, star_order: 0 }), 'starred');
+		expect((await getNote(db, 10))?.star_order).toBe(5);
+
+		// Locking it afterwards must not move it.
+		await markNoteFlagsOffline(OWNER, serverNote({ id: 10, starred: true, star_order: 0, locked: true }), 'locked');
+		expect((await getNote(db, 10))?.star_order).toBe(5);
+
+		await markNoteFlagsOffline(OWNER, serverNote({ id: 10, starred: false, star_order: 5 }), 'starred');
+		expect((await getNote(db, 10))?.star_order).toBe(0);
+		db.close();
+	});
+
 	it('creates a cache entry for an uncached note so the toggle still syncs', async () => {
 		await markNoteFlagsOffline(OWNER, serverNote({ id: 21, locked: false }), 'locked');
 
@@ -183,7 +204,7 @@ describe('ownership guard', () => {
 		const db = await openOfflineDB();
 		await setOfflineOwner(db, OWNER + 1);
 		await upsertNote(db, {
-			id: 10, title: 'Theirs', body: 'Theirs', starred: false, pinned: false, tags: [],
+			id: 10, title: 'Theirs', body: 'Theirs', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
 		});

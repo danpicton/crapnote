@@ -28,7 +28,7 @@ This project uses strict TDD. Follow the global `tdd` skill for process (red-gre
 │   │   ├── auth/         # users, sessions, login/logout, admin middleware
 │   │   ├── db/           # database connection, migration runner, go:embed migrations
 │   │   │   └── migrations/  # versioned .up.sql / .down.sql files
-│   │   ├── notes/        # notes CRUD, star, pin, archive, FTS5 search
+│   │   ├── notes/        # notes CRUD, star (hand-ordered), archive, FTS5 search
 │   │   ├── tags/         # per-user tags, note-tag associations
 │   │   ├── trash/        # soft-delete, 7-day auto-purge background job
 │   │   ├── export/       # ZIP export with bundled images

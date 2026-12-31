@@ -35,8 +35,7 @@ func TestNotesListJSONPrintsStructuredNotesToStdout(t *testing.T) {
 			t.Errorf("Authorization = %q, want token from flag", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":1,"title":"First","body":"hi","starred":false,"pinned":false,
-			"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]`))
+		_, _ = w.Write([]byte(`[{"id":1,"title":"First","body":"hi","starred":false,"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]`))
 	})
 
 	stdout, stderr, code := runCLI(t, nil,

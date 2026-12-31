@@ -28,7 +28,7 @@
 		Bold, Italic, Underline, Quote, Code, FileCode2,
 		List, ListOrdered, ListTodo, Minus, Undo2, Redo2, Link,
 		Plus, ChevronLeft, Tag as TagIcon,
-		Star, Pin, Lock, LockOpen, Archive, Trash2, MoreHorizontal, RefreshCw, X,
+		Star, Lock, LockOpen, Archive, Trash2, MoreHorizontal, RefreshCw, X,
 	} from 'lucide-svelte';
 	import { wrapInTaskListCommand } from '$lib/milkdown/tasklist';
 	import { wrapSelectedInBulletListCommand } from '$lib/milkdown/listedit';
@@ -89,11 +89,11 @@
 	}
 
 	/**
-	 * Offline fallback shared by the star/pin/lock toggles: apply the toggle
+	 * Offline fallback shared by the star/lock toggles: apply the toggle
 	 * optimistically and record the desired state in IndexedDB so sync
 	 * reconciles it on reconnect. A genuine server rejection still surfaces.
 	 */
-	async function toggleFlagOffline(err: unknown, flag: 'starred' | 'pinned' | 'locked') {
+	async function toggleFlagOffline(err: unknown, flag: 'starred' | 'locked') {
 		if (!(err instanceof OfflineError)) throw err;
 		if (!note) return;
 		const toggled = { ...note, [flag]: !note[flag] };
@@ -120,17 +120,6 @@
 		} catch (err) {
 			await toggleFlagOffline(err, 'starred');
 		}
-	}
-
-	async function mobTogglePin() {
-		if (!note) return;
-		try {
-			const updated = await api.notes.togglePin(noteId);
-			note = note ? { ...updated, title: note.title } : updated;
-		} catch (err) {
-			await toggleFlagOffline(err, 'pinned');
-		}
-		showActionSheet = false;
 	}
 
 	async function toggleLock() {
@@ -314,7 +303,7 @@
 			if (cached) {
 				note = {
 					id: cached.id, title: cached.title, body: cached.body,
-					starred: cached.starred, pinned: cached.pinned, archived: false,
+					starred: cached.starred, archived: false,
 					locked: cached.locked ?? false,
 					created_at: cached.server_updated_at, updated_at: cached.local_updated_at,
 				};
@@ -357,7 +346,7 @@
 			if (cached) {
 				note = {
 					id: cached.id, title: cached.title, body: cached.body,
-					starred: cached.starred, pinned: cached.pinned, archived: false,
+					starred: cached.starred, archived: false,
 					locked: cached.locked ?? false,
 					created_at: cached.server_updated_at, updated_at: cached.local_updated_at,
 				};
@@ -748,10 +737,6 @@
 		<div class="mob-sheet" role="dialog" aria-label="Note actions">
 			<div class="mob-sheet-handle" aria-hidden="true"></div>
 			<p class="mob-sheet-title">Note actions</p>
-			<button class="mob-sheet-row" onclick={mobTogglePin}>
-				<Pin size={18} aria-hidden="true" />
-				<span>{note.pinned ? 'Unpin from top' : 'Pin to top'}</span>
-			</button>
 			<button class="mob-sheet-row" onclick={() => { mobToggleStar(); showActionSheet = false; }}>
 				<Star size={18} aria-hidden="true" />
 				<span>{note.starred ? 'Unstar' : 'Star'}</span>

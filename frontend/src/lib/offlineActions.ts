@@ -1,8 +1,9 @@
-import { getNote, upsertNote, deleteNote, noteFlags } from '$lib/offlineDB';
+import { getAllNotes, getNote, upsertNote, deleteNote, noteFlags } from '$lib/offlineDB';
 import { requireOwnedOfflineDB } from '$lib/localData';
 import type { CachedNote } from '$lib/offlineDB';
 import type { Note } from '$lib/api';
 import { LOCKED_ACTION_MESSAGE } from '$lib/noteActions';
+import { nextStarOrder } from '$lib/noteOrder';
 
 /**
  * Optimistic offline note actions. When a delete/archive can't reach the
@@ -65,7 +66,7 @@ export async function markNoteDeletedOffline(
 }
 
 /**
- * Record the user's desired starred/pinned/locked state after an offline
+ * Record the user's desired starred/locked state after an offline
  * toggle. `note` carries the already-toggled values and `flag` names the
  * flag that was actually toggled — sync reconciles only explicitly-toggled
  * flags against the server (see offlineSync), so a stale cached value for
@@ -74,18 +75,24 @@ export async function markNoteDeletedOffline(
 export async function markNoteFlagsOffline(
 	userId: number | null,
 	note: Note,
-	flag: 'starred' | 'pinned' | 'locked',
+	flag: 'starred' | 'locked',
 	tags: Array<{ id: number; name: string }> = []
 ): Promise<void> {
 	const db = await requireOwnedOfflineDB(userId);
 	try {
 		const existing = await getNote(db, note.id);
+		// The caller's desired state wins; anything it leaves unset falls back
+		// to what is already cached.
+		const flags = noteFlags(note, existing);
+		if (flag === 'starred') {
+			// Online the server does this: a new star joins the end of the list.
+			flags.star_order = note.starred ? nextStarOrder(await getAllNotes(db)) : 0;
+		} else {
+			flags.star_order = existing?.star_order ?? flags.star_order;
+		}
 		await upsertNote(db, {
 			...(existing ?? cachedFromNote(note, tags)),
-			// The caller's desired state wins; anything it leaves unset (a note
-			// pinned offline keeps the top slot it was given) falls back to
-			// what is already cached.
-			...noteFlags(note, existing),
+			...flags,
 			flags_dirty: true,
 			flags_toggled: { ...existing?.flags_toggled, [flag]: true },
 			local_updated_at: new Date().toISOString(),

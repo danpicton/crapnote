@@ -16,6 +16,7 @@ type Entry struct {
 	NoteID            int64
 	UserID            int64
 	Title             string
+	Body              string
 	DeletedAt         time.Time
 	PermanentDeleteAt time.Time // DeletedAt + PurgeDays
 }

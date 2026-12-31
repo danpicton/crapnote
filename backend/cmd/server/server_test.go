@@ -186,7 +186,7 @@ var protectedRoutes = []struct {
 	{http.MethodPut, "/api/notes/1"},
 	{http.MethodDelete, "/api/notes/1"},
 	{http.MethodPatch, "/api/notes/1/star"},
-	{http.MethodPatch, "/api/notes/1/pin"},
+	{http.MethodPut, "/api/notes/starred/order"},
 	{http.MethodPatch, "/api/notes/1/archive"},
 	{http.MethodPatch, "/api/notes/1/unarchive"},
 	{http.MethodGet, "/api/archive"},

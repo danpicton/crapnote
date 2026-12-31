@@ -47,11 +47,10 @@ vi.mock('$lib/api', () => {
 			update: vi.fn(),
 			delete: vi.fn(),
 			toggleStar: vi.fn(),
-			togglePin: vi.fn(),
 			toggleLock: vi.fn(),
 			archive: vi.fn(),
 			listArchived: vi.fn(),
-			reorderPins: vi.fn(),
+			reorderStarred: vi.fn(),
 		},
 		tags: { list: vi.fn(), listForNote: vi.fn().mockResolvedValue([]) },
 		auth: { logout: vi.fn() },
@@ -117,6 +116,7 @@ vi.mock('$lib/offlineDB', async (importOriginal) => ({
 		if (next) await offlineDB.upsertNote(db, next);
 	}),
 	deleteNote: vi.fn().mockResolvedValue(undefined),
+	setStarOrder: vi.fn().mockResolvedValue(undefined),
 }));
 
 const emptySyncResult = {
@@ -170,7 +170,7 @@ function mockViewport(mobile: boolean) {
 
 const mockNote = (overrides = {}) => ({
 	id: 1, title: 'Test Note', body: '# Hello',
-	starred: false, pinned: false, archived: false, locked: false,
+	starred: false, archived: false, locked: false,
 	created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z',
 	...overrides,
 });
@@ -189,6 +189,20 @@ async function focusEditor() {
 	// focusin on the title input bubbles up to the .editor-focus-zone parent
 	await fireEvent.focusIn(titleInput);
 	await waitFor(() => expect(screen.getByRole('toolbar', { name: /formatting/i })).toBeInTheDocument());
+}
+
+/** Titles in the rendered list, top first. */
+function listTitles(): Array<string | null> {
+	return Array.from(document.querySelectorAll('li.note-item .note-title')).map((el) => el.textContent);
+}
+
+async function openStarred() {
+	const tab = document.querySelector('.pane-switcher')!.querySelectorAll('button')[1];
+	expect(tab).toHaveTextContent('Starred');
+	await fireEvent.click(tab);
+	await waitFor(() =>
+		expect(api.notes.list).toHaveBeenLastCalledWith(expect.objectContaining({ starred: true }), expect.anything())
+	);
 }
 
 describe('Notes page', () => {
@@ -315,17 +329,47 @@ describe('Notes page', () => {
 		await waitFor(() => expect(screen.getAllByRole('button', { name: /new note/i }).length).toBeGreaterThan(0));
 	});
 
-	it('new note is inserted after pinned notes', async () => {
-		const pinned = mockNote({ id: 1, title: 'Pinned', pinned: true });
-		const regular = mockNote({ id: 2, title: 'Regular' });
-		vi.mocked(api.notes.list).mockResolvedValue([pinned, regular]);
-		vi.mocked(api.notes.create).mockResolvedValueOnce(mockNote({ id: 3, title: 'New Note' }));
+	it('puts a new note at the top, above starred ones', async () => {
+		vi.mocked(api.notes.list).mockResolvedValue([
+			mockNote({ id: 1, title: 'Favourite', starred: true, star_order: 1 }),
+			mockNote({ id: 2, title: 'Regular' }),
+		]);
+		vi.mocked(api.notes.create).mockResolvedValueOnce(mockNote({ id: 3, title: 'Brand new' }));
 
 		render(Page);
-		await waitFor(() => screen.getByText('Pinned'));
-		// Use title to target the sidebar header button specifically
+		await screen.findByText('Favourite');
 		await fireEvent.click(screen.getByTitle('New note'));
-		await waitFor(() => expect(api.notes.create).toHaveBeenCalled());
+
+		await waitFor(() => expect(listTitles()).toEqual(['Brand new', 'Favourite', 'Regular']));
+	});
+
+	it('orders the main list by last edit alone', async () => {
+		vi.mocked(api.notes.list).mockResolvedValue([
+			mockNote({ id: 1, title: 'Old star', starred: true, star_order: 1, updated_at: '2024-01-01T00:00:00Z' }),
+			mockNote({ id: 2, title: 'Edited today', updated_at: '2024-06-01T00:00:00Z' }),
+		]);
+
+		render(Page);
+
+		await waitFor(() => expect(listTitles()).toEqual(['Edited today', 'Old star']));
+	});
+
+	it('creating a note while a filter is on returns to all notes', async () => {
+		const starred = mockNote({ id: 1, title: 'Favourite', starred: true, star_order: 1 });
+		const created = mockNote({ id: 3, title: 'Brand new', updated_at: '2024-06-01T00:00:00Z' });
+		vi.mocked(api.notes.list).mockImplementation(async (params) =>
+			params?.starred ? [starred] : [created, starred]
+		);
+		vi.mocked(api.notes.create).mockResolvedValueOnce(created);
+		render(Page);
+		await screen.findByText('Favourite');
+		await openStarred();
+
+		await fireEvent.click(screen.getByTitle('New note'));
+
+		await waitFor(() => expect(listTitles()).toEqual(['Brand new', 'Favourite']));
+		expect(screen.getByPlaceholderText(/note title/i)).toHaveValue('Brand new');
+		expect(api.notes.list).toHaveBeenLastCalledWith({}, expect.anything());
 	});
 
 	it('keeps the hide control on the first header row at minimum width while offline', async () => {
@@ -431,7 +475,7 @@ describe('Mobile navigation', () => {
 	it('new note navigates to /notes/[id] on mobile', async () => {
 		const { goto } = await import('$app/navigation');
 		vi.mocked(api.notes.create).mockResolvedValueOnce(
-			{ id: 99, title: '', body: '', starred: false, pinned: false, archived: false, locked: false,
+			{ id: 99, title: '', body: '', starred: false, archived: false, locked: false,
 			  created_at: '', updated_at: '' }
 		);
 
@@ -754,7 +798,7 @@ describe('Offline mode', () => {
 	it('shows an offline indicator when navigator.onLine is false', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 1, title: 'Cached Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 1, title: 'Cached Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -771,7 +815,7 @@ describe('Offline mode', () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		vi.mocked(api.notes.list).mockRejectedValue(new Error('network'));
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 1, title: 'Cached Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 1, title: 'Cached Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -783,7 +827,7 @@ describe('Offline mode', () => {
 	it('loads notes from IndexedDB when offline', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 1, title: 'Cached Offline Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 1, title: 'Cached Offline Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -801,7 +845,7 @@ describe('Offline mode', () => {
 		let resolveList!: (notes: ReturnType<typeof mockNote>[]) => void;
 		vi.mocked(api.notes.list).mockReturnValue(new Promise((r) => { resolveList = r; }));
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 1, title: 'Instant Cached Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 1, title: 'Instant Cached Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -842,7 +886,7 @@ describe('Offline mode', () => {
 	it('deletes a note offline: queues the replay and removes it from the list', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 3, title: 'Doomed Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 3, title: 'Doomed Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -865,7 +909,7 @@ describe('Offline mode', () => {
 	it('archives a note offline: queues the replay and removes it from the list', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 4, title: 'Shelved Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 4, title: 'Shelved Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -887,13 +931,13 @@ describe('Offline mode', () => {
 	it('hides notes flagged deleted_offline or archived_offline from the cached list', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 1, title: 'Visible Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 1, title: 'Visible Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
-			{ id: 2, title: 'Deleted Pending', body: '', starred: false, pinned: false, tags: [],
+			{ id: 2, title: 'Deleted Pending', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: true, is_new: false, deleted_offline: true },
-			{ id: 3, title: 'Archived Pending', body: '', starred: false, pinned: false, tags: [],
+			{ id: 3, title: 'Archived Pending', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: true, is_new: false, archived_offline: true },
 		]);
@@ -907,7 +951,7 @@ describe('Offline mode', () => {
 	it('starring a note offline applies optimistically and queues the desired state', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 6, title: 'Starrable Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 6, title: 'Starrable Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -926,67 +970,35 @@ describe('Offline mode', () => {
 		));
 	});
 
-	it('pinning a note offline sends it to the top of the pinned group', async () => {
-		vi.stubGlobal('navigator', { ...navigator, onLine: false });
-		const cached = (id: number, title: string, pinned: boolean, pin_order?: number) => ({
-			id, title, body: '', starred: false, pinned, pin_order, tags: [],
-			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
-			is_dirty: false, is_new: false,
-		});
-		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			cached(6, 'Already Pinned', true, -2),
-			cached(7, 'Pin Me Offline', false),
-		]);
-		vi.mocked(api.notes.togglePin).mockRejectedValue(new OfflineError());
-
-		render(Page);
-		await waitFor(() => screen.getByText('Pin Me Offline'));
-
-		const item = screen.getByText('Pin Me Offline').closest('.note-item') as HTMLElement;
-		await fireEvent.click(item.querySelector('[aria-label="Pin note"]') as HTMLElement);
-
-		// Without a locally-assigned slot it would keep pin_order 0 and sort
-		// below the note pinned earlier online.
-		await waitFor(() => expect(markNoteFlagsOffline).toHaveBeenCalledWith(
-			1,
-			expect.objectContaining({ id: 7, pinned: true, pin_order: -3 }),
-			'pinned'
-		));
-		const titles = Array.from(document.querySelectorAll('li.note-item .note-title')).map(
-			(el) => el.textContent
-		);
-		expect(titles).toEqual(['Pin Me Offline', 'Already Pinned']);
-	});
-
-	it('keeps an offline pin at the top when the server list lands before sync', async () => {
+	it('shows stars changed offline in the Starred tab before they sync', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
-		// Pinned offline (flags_dirty, client-assigned slot), but the server
-		// still reports it unpinned at pin_order 0.
+		const pending = (id: number, title: string, starred: boolean, star_order: number) => ({
+			id, title, body: '', starred, star_order, tags: [],
+			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
+			is_dirty: false, is_new: false, flags_dirty: true, flags_toggled: { starred: true },
+		});
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 7, title: 'Pinned Offline', body: '', starred: false, pinned: true, pin_order: -3,
-			  tags: [], server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
-			  is_dirty: false, is_new: false, flags_dirty: true, flags_toggled: { pinned: true } },
+			pending(7, 'Starred offline', true, 9),
+			pending(8, 'Unstarred offline', false, 0),
 		]);
+		// The server has heard about neither yet.
 		vi.mocked(api.notes.list).mockResolvedValue([
-			mockNote({ id: 6, title: 'Pinned Online', pinned: true, pin_order: -1 }),
-			mockNote({ id: 7, title: 'Pinned Offline', pinned: false, pin_order: 0 }),
+			mockNote({ id: 6, title: 'Starred online', starred: true, star_order: 1 }),
+			mockNote({ id: 8, title: 'Unstarred offline', starred: true, star_order: 2 }),
 		]);
 
 		render(Page);
-		await waitFor(() => screen.getByText('Pinned Offline'));
+		await screen.findByText('Starred online');
+		await openStarred();
 
-		await waitFor(() => {
-			const titles = Array.from(document.querySelectorAll('li.note-item .note-title')).map(
-				(el) => el.textContent
-			);
-			expect(titles).toEqual(['Pinned Offline', 'Pinned Online']);
-		});
+		await waitFor(() => expect(listTitles()).toEqual(['Starred online', 'Starred offline']));
+		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([]);
 	});
 
 	it('caches notes to IndexedDB after a successful online load', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		vi.mocked(api.notes.list).mockResolvedValue([
-			{ id: 5, title: 'Online Note', body: '', starred: false, pinned: false,
+			{ id: 5, title: 'Online Note', body: '', starred: false,
 			  archived: false, locked: false, created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
 		]);
 
@@ -995,16 +1007,16 @@ describe('Offline mode', () => {
 		await waitFor(() => expect(offlineDB.upsertNote).toHaveBeenCalled());
 	});
 
-	it('does not evict a cached pinned note returned after the first server page', async () => {
+	it('does not evict a cached starred note returned after the first server page', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		const allPages = Array.from({ length: 101 }, (_, index) => mockNote({
 			id: index + 1,
 			title: `Note ${index + 1}`,
-			pinned: index === 100,
+			starred: index === 100,
 		}));
 		vi.mocked(api.notes.list).mockResolvedValue(allPages);
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 101, title: 'Note 101', body: '', starred: false, pinned: true, tags: [],
+			{ id: 101, title: 'Note 101', body: '', starred: true, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -1023,7 +1035,7 @@ describe('Offline mode', () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		vi.mocked(api.notes.list).mockRejectedValue(new Error('Network error'));
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 2, title: 'Fallback Note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 2, title: 'Fallback Note', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			  is_dirty: false, is_new: false },
 		]);
@@ -1038,7 +1050,7 @@ describe('Offline mode', () => {
 		vi.mocked(syncOfflineChanges).mockResolvedValue(emptySyncResult);
 		// heartbeatSync only calls syncOfflineChanges if dirty notes exist
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([
-			{ id: 5, title: 'Dirty', body: '', starred: false, pinned: false, tags: [],
+			{ id: 5, title: 'Dirty', body: '', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: false },
 		]);
@@ -1083,20 +1095,20 @@ describe('Offline mode', () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		// Server has the old version
 		vi.mocked(api.notes.list).mockResolvedValue([
-			{ id: 5, title: 'Server Title', body: 'Server body', starred: false, pinned: false,
+			{ id: 5, title: 'Server Title', body: 'Server body', starred: false,
 			  archived: false, locked: false, created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
 		]);
 		// Sync returns no mappings (e.g. sync failed silently)
 		vi.mocked(syncOfflineChanges).mockResolvedValue(emptySyncResult);
 		// After reload, note 5 is still dirty (sync failed)
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([
-			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, pinned: false, tags: [],
+			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: false },
 		]);
 		// getAllNotes also needed for merge: return dirty note so merge sees it
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, pinned: false, tags: [],
+			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: false },
 		]);
@@ -1111,17 +1123,17 @@ describe('Offline mode', () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		// Server has the OLD version (sync failed so server never got the local edit)
 		vi.mocked(api.notes.list).mockResolvedValue([
-			{ id: 5, title: 'Server Title', body: 'Server body', starred: false, pinned: false,
+			{ id: 5, title: 'Server Title', body: 'Server body', starred: false,
 			  archived: false, locked: false, created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' },
 		]);
 		vi.mocked(syncOfflineChanges).mockResolvedValue(emptySyncResult);
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([
-			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, pinned: false, tags: [],
+			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: false },
 		]);
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, pinned: false, tags: [],
+			{ id: 5, title: 'Local Edit', body: 'Local body', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: false },
 		]);
@@ -1149,12 +1161,12 @@ describe('Offline mode', () => {
 		vi.mocked(api.notes.list).mockResolvedValue([]);
 		vi.mocked(syncOfflineChanges).mockResolvedValue(emptySyncResult);
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([
-			{ id: -123, title: 'Offline Created', body: 'Only in IDB', starred: false, pinned: false, tags: [],
+			{ id: -123, title: 'Offline Created', body: 'Only in IDB', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: true },
 		]);
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: -123, title: 'Offline Created', body: 'Only in IDB', starred: false, pinned: false, tags: [],
+			{ id: -123, title: 'Offline Created', body: 'Only in IDB', starred: false, tags: [],
 			  server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			  is_dirty: true, is_new: true },
 		]);
@@ -1396,7 +1408,7 @@ describe('Title drafts', () => {
 		});
 		render(Page);
 		const title = await waitFor(() => screen.getByDisplayValue('Test Note'));
-		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 1, title: 'Test Note', body: '# Hello', starred: false, pinned: false, tags: [],
+		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 1, title: 'Test Note', body: '# Hello', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z', is_dirty: false, is_new: false });
 		vi.useFakeTimers();
 		(editorProps.current!.onchange as (body: string) => void)('Saved body');
@@ -1442,7 +1454,7 @@ describe('Title drafts', () => {
 		render(Page);
 		await waitFor(() => screen.getByDisplayValue('Test Note'));
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([{
-			id: 2, title: 'Cached starred result', body: '', starred: true, pinned: false, tags: [],
+			id: 2, title: 'Cached starred result', body: '', starred: true, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z', is_dirty: false, is_new: false,
 		}]);
 		vi.mocked(api.notes.list).mockRejectedValue(new OfflineError());
@@ -1454,9 +1466,9 @@ describe('Title drafts', () => {
 	it('remaps a syncing source note even after switching away', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([
-			{ id: -1, title: 'Offline title', body: '', starred: false, pinned: false, tags: [],
+			{ id: -1, title: 'Offline title', body: '', starred: false, tags: [],
 				server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z', is_dirty: true, is_new: true },
-			{ id: 2, title: 'Other note', body: '', starred: false, pinned: false, tags: [],
+			{ id: 2, title: 'Other note', body: '', starred: false, tags: [],
 				server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z', is_dirty: false, is_new: false },
 		]);
 		let resolveSync!: (result: typeof emptySyncResult) => void;
@@ -1564,7 +1576,7 @@ describe('Title drafts', () => {
 	it.each(['toggleLock', 'archive', 'delete'] as const)('saves a title before %s while offline sync is rekeying the note', async (action) => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([{
-			id: -1, title: 'Offline title', body: '', starred: false, pinned: false, tags: [],
+			id: -1, title: 'Offline title', body: '', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			is_dirty: true, is_new: true,
 		}]);
@@ -1598,7 +1610,7 @@ describe('Title drafts', () => {
 	it('rechecks rekeying after opening the cache for an offline title commit', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([{
-			id: -1, title: 'Offline title', body: '', starred: false, pinned: false, tags: [],
+			id: -1, title: 'Offline title', body: '', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z', is_dirty: true, is_new: true,
 		}]);
 		render(Page);
@@ -1628,7 +1640,7 @@ describe('Title drafts', () => {
 	it('keeps the active draft when sync remaps an offline note ID', async () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: false });
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([{
-			id: -1, title: 'Offline title', body: '', starred: false, pinned: false, tags: [],
+			id: -1, title: 'Offline title', body: '', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-02T00:00:00Z',
 			is_dirty: true, is_new: true,
 		}]);
@@ -1658,7 +1670,7 @@ describe('Title drafts', () => {
 	it('does not let an older list cache refresh roll back an acknowledged save checkpoint', async () => {
 		let releaseTags!: (tags: []) => void;
 		vi.mocked(api.tags.listForNote).mockReturnValue(new Promise((resolve) => { releaseTags = resolve; }));
-		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 1, title: 'Test Note', body: '# Hello', starred: false, pinned: false, tags: [],
+		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 1, title: 'Test Note', body: '# Hello', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z', is_dirty: false, is_new: false });
 		vi.mocked(api.notes.update).mockResolvedValue(mockNote({ title: 'Saved title', updated_at: '2024-01-03T00:00:00Z' }));
 		render(Page);
@@ -1695,7 +1707,7 @@ describe('Title drafts', () => {
 
 	it('ignores a stale list response that finishes after a title save', async () => {
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([{
-			id: 1, title: 'Test Note', body: 'Hello world', starred: false, pinned: false, tags: [],
+			id: 1, title: 'Test Note', body: 'Hello world', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
 		}]);
@@ -1971,7 +1983,7 @@ describe('Lock controls in the note list', () => {
 		expect(row().querySelector('[title="Delete"]')).toBeTruthy();
 	});
 
-	it('offers lock alongside pin and star in the mobile swipe panel', async () => {
+	it('offers lock alongside star in the mobile swipe panel', async () => {
 		render(Page);
 		await waitFor(() => screen.getByText('Test Note'));
 		vi.mocked(api.notes.toggleLock).mockResolvedValue(mockNote({ locked: true }));
@@ -1979,35 +1991,27 @@ describe('Lock controls in the note list', () => {
 		const item = screen.getByText('Test Note').closest('.note-item') as HTMLElement;
 		const panel = item.querySelector('.mob-swipe-left') as HTMLElement;
 		const labels = [...panel.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-		expect(labels).toEqual(['Pin note', 'Star note', 'Lock note']);
+		expect(labels).toEqual(['Star note', 'Lock note']);
 
 		await fireEvent.click(panel.querySelector('.mob-swipe-lock') as HTMLElement);
 		await waitFor(() => expect(api.notes.toggleLock).toHaveBeenCalledWith(1));
 	});
 });
 
-describe('pinned note reordering', () => {
-	const pinnedFixture = [
-		mockNote({ id: 1, title: 'Alpha', pinned: true, pin_order: 0 }),
-		mockNote({ id: 2, title: 'Beta', pinned: true, pin_order: 1 }),
-		mockNote({ id: 3, title: 'Gamma', pinned: true, pin_order: 2 }),
-		mockNote({ id: 9, title: 'Plain', pinned: false }),
+describe('arranging the Starred list', () => {
+	const starredFixture = [
+		mockNote({ id: 1, title: 'Alpha', starred: true, star_order: 1 }),
+		mockNote({ id: 2, title: 'Beta', starred: true, star_order: 2 }),
+		mockNote({ id: 3, title: 'Gamma', starred: true, star_order: 3 }),
 	];
 
-	/** Titles in the rendered list, top first. */
-	function renderedTitles(container: HTMLElement): string[] {
-		return Array.from(container.querySelectorAll('li.note-item .note-title')).map(
-			(el) => el.textContent ?? ''
-		);
-	}
-
 	function handles(container: HTMLElement): HTMLElement[] {
-		return Array.from(container.querySelectorAll<HTMLElement>('.pin-drag-handle'));
+		return Array.from(container.querySelectorAll<HTMLElement>('.row-grip'));
 	}
 
 	/** Rows report a fixed 40px height so the drop maths is predictable. */
 	function stubRowGeometry(container: HTMLElement) {
-		container.querySelectorAll<HTMLElement>('li.note-item.pinned').forEach((row, i) => {
+		container.querySelectorAll<HTMLElement>('li.note-item').forEach((row, i) => {
 			row.getBoundingClientRect = () =>
 				({ top: i * 40, bottom: i * 40 + 40, height: 40, left: 0, right: 100, width: 100,
 					x: 0, y: i * 40, toJSON: () => ({}) }) as DOMRect;
@@ -2034,41 +2038,84 @@ describe('pinned note reordering', () => {
 		// clearAllMocks wipes calls but not implementations, so an offline-note
 		// fixture left by an earlier test would still merge into this list.
 		vi.mocked(offlineDB.getAllNotes).mockResolvedValue([]);
-		vi.mocked(api.notes.list).mockResolvedValue(pinnedFixture);
-		vi.mocked(api.notes.reorderPins).mockResolvedValue(undefined);
+		vi.mocked(api.notes.list).mockResolvedValue(starredFixture);
+		vi.mocked(api.notes.reorderStarred).mockResolvedValue(undefined);
 	});
 
-	it('offers a drag handle on pinned notes only', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+	async function renderStarred() {
+		const view = render(Page);
+		await screen.findByText('Gamma');
+		await openStarred();
+		await waitFor(() => expect(handles(view.container)).toHaveLength(3));
+		return view;
+	}
 
-		expect(handles(container)).toHaveLength(3);
-		const plain = Array.from(container.querySelectorAll('li.note-item')).find((li) =>
-			li.textContent?.includes('Plain')
-		);
-		expect(plain?.querySelector('.pin-drag-handle')).toBeNull();
+	it('keeps the main list free of drag handles, because it follows last edit', async () => {
+		const { container } = render(Page);
+		await screen.findByText('Gamma');
+		expect(handles(container)).toHaveLength(0);
+	});
+
+	it('shows the user\'s own order, not recency', async () => {
+		vi.mocked(api.notes.list).mockResolvedValue([
+			mockNote({ id: 1, title: 'First', starred: true, star_order: 1, updated_at: '2024-01-01T00:00:00Z' }),
+			mockNote({ id: 2, title: 'Gamma', starred: true, star_order: 2, updated_at: '2024-06-01T00:00:00Z' }),
+		]);
+		render(Page);
+		await waitFor(() => expect(listTitles()).toEqual(['Gamma', 'First']));
+
+		await openStarred();
+
+		await waitFor(() => expect(listTitles()).toEqual(['First', 'Gamma']));
+	});
+
+	it('moves a note with the arrow keys from its handle', async () => {
+		const { container } = await renderStarred();
+
+		await fireEvent.keyDown(handles(container)[2], { key: 'ArrowUp' });
+
+		await waitFor(() => expect(listTitles()).toEqual(['Alpha', 'Gamma', 'Beta']));
+		expect(api.notes.reorderStarred).toHaveBeenCalledWith([1, 3, 2]);
+		// The arrow belongs to the handle: it must not also change the open note.
+		expect(screen.getByPlaceholderText(/note title/i)).toHaveValue('Alpha');
+	});
+
+	it('remembers the new order for offline use', async () => {
+		const { container } = await renderStarred();
+
+		await fireEvent.keyDown(handles(container)[0], { key: 'ArrowDown' });
+
+		await waitFor(() => expect(offlineDB.setStarOrder).toHaveBeenCalledWith(expect.anything(), [2, 1, 3]));
+	});
+
+	it('drops a note from the list when it is unstarred', async () => {
+		vi.mocked(api.notes.toggleStar).mockResolvedValue(mockNote({ id: 2, title: 'Beta', starred: false }));
+		await renderStarred();
+
+		const row = screen.getByText('Beta').closest('.note-item') as HTMLElement;
+		await fireEvent.click(row.querySelector('.note-meta-icons [title="Unstar"]') as HTMLElement);
+
+		await waitFor(() => expect(listTitles()).toEqual(['Alpha', 'Gamma']));
 	});
 
 	it('reorders the list and persists the new order', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+		const { container } = await renderStarred();
 		stubRowGeometry(container);
 
-		// Drag Gamma (third pinned row) up above Alpha.
+		// Drag Gamma (third row) up above Alpha.
 		const grip = handles(container)[2];
 		await fireEvent(grip, pointer('pointerdown', 90));
 		await fireEvent(grip, pointer('pointermove', 5));
 		await fireEvent(grip, pointer('pointerup', 5));
 
 		await waitFor(() =>
-			expect(renderedTitles(container)).toEqual(['Gamma', 'Alpha', 'Beta', 'Plain'])
+			expect(listTitles()).toEqual(['Gamma', 'Alpha', 'Beta'])
 		);
-		expect(api.notes.reorderPins).toHaveBeenCalledWith([3, 1, 2]);
+		expect(api.notes.reorderStarred).toHaveBeenCalledWith([3, 1, 2]);
 	});
 
 	it('leaves the order alone when the note is dropped where it started', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+		const { container } = await renderStarred();
 		stubRowGeometry(container);
 
 		const grip = handles(container)[0];
@@ -2076,19 +2123,18 @@ describe('pinned note reordering', () => {
 		await fireEvent(grip, pointer('pointermove', 10));
 		await fireEvent(grip, pointer('pointerup', 10));
 
-		expect(api.notes.reorderPins).not.toHaveBeenCalled();
-		expect(renderedTitles(container)).toEqual(['Alpha', 'Beta', 'Gamma', 'Plain']);
+		expect(api.notes.reorderStarred).not.toHaveBeenCalled();
+		expect(listTitles()).toEqual(['Alpha', 'Beta', 'Gamma']);
 	});
 
-	it('does not pull-to-sync while a pinned note is being dragged', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+	it('does not pull-to-sync while a starred note is being dragged', async () => {
+		const { container } = await renderStarred();
 		stubRowGeometry(container);
 
 		const list = container.querySelector('ul.note-list') as HTMLElement;
 		const indicator = container.querySelector('.mob-pull-indicator') as HTMLElement;
 
-		// Dragging the top pinned note downwards is a reorder, so the sync
+		// Dragging the top note downwards is a reorder, so the sync
 		// banner must stay shut even though the finger travels down from the
 		// top of an unscrolled list.
 		const grip = handles(container)[0];
@@ -2105,8 +2151,7 @@ describe('pinned note reordering', () => {
 	});
 
 	it('still pulls to sync when no note is being dragged', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+		const { container } = await renderStarred();
 
 		const list = container.querySelector('ul.note-list') as HTMLElement;
 		const indicator = container.querySelector('.mob-pull-indicator') as HTMLElement;
@@ -2117,14 +2162,11 @@ describe('pinned note reordering', () => {
 		expect(parseFloat(indicator.style.height)).toBeGreaterThan(0);
 	});
 
-	it('hides the drag handle while a filter narrows the list', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
-		expect(handles(container)).toHaveLength(3);
-
-		// A filtered list only shows some of the pinned notes, so a drag could
+	it('hides the drag handles while a search narrows the list', async () => {
+		const { container } = await renderStarred();
+		// A filtered list only shows some of the starred notes, so a drag could
 		// only ever send a partial order.
-		vi.mocked(api.notes.list).mockResolvedValue([pinnedFixture[0], pinnedFixture[2]]);
+		vi.mocked(api.notes.list).mockResolvedValue([starredFixture[0], starredFixture[2]]);
 		const searchBox = screen.getByPlaceholderText(/search/i);
 		await fireEvent.input(searchBox, { target: { value: 'a' } });
 
@@ -2135,9 +2177,8 @@ describe('pinned note reordering', () => {
 	});
 
 	it('rolls the list back when saving the order fails', async () => {
-		vi.mocked(api.notes.reorderPins).mockRejectedValue(new Error('boom'));
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+		vi.mocked(api.notes.reorderStarred).mockRejectedValue(new Error('boom'));
+		const { container } = await renderStarred();
 		stubRowGeometry(container);
 
 		const grip = handles(container)[2];
@@ -2145,15 +2186,14 @@ describe('pinned note reordering', () => {
 		await fireEvent(grip, pointer('pointermove', 5));
 		await fireEvent(grip, pointer('pointerup', 5));
 
-		await waitFor(() => expect(api.notes.reorderPins).toHaveBeenCalled());
+		await waitFor(() => expect(api.notes.reorderStarred).toHaveBeenCalled());
 		await waitFor(() =>
-			expect(renderedTitles(container)).toEqual(['Alpha', 'Beta', 'Gamma', 'Plain'])
+			expect(listTitles()).toEqual(['Alpha', 'Beta', 'Gamma'])
 		);
 	});
 
 	it('scrolls the list when a drag reaches its top edge', async () => {
-		const { container } = render(Page);
-		await waitFor(() => expect(screen.getByText('Gamma')).toBeInTheDocument());
+		const { container } = await renderStarred();
 		stubRowGeometry(container);
 
 		// A list taller than its viewport, scrolled part-way down.
@@ -2200,7 +2240,7 @@ describe('pinned note reordering', () => {
  */
 describe('offline cache ownership guard', () => {
 	const cachedNote = (title: string) => ({
-		id: 1, title, body: 'Confidential body', starred: false, pinned: false, tags: [],
+		id: 1, title, body: 'Confidential body', starred: false, tags: [],
 		server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 		is_dirty: false, is_new: false,
 	});
@@ -2311,7 +2351,7 @@ describe('offline cache ownership guard', () => {
  */
 describe('offline cache unlock gate', () => {
 	const cachedNote = (title: string) => ({
-		id: 1, title, body: 'Confidential body', starred: false, pinned: false, tags: [],
+		id: 1, title, body: 'Confidential body', starred: false, tags: [],
 		server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 		is_dirty: false, is_new: false,
 	});
@@ -2438,7 +2478,7 @@ describe('per-user keyboard shortcuts', () => {
  */
 describe('offline write ownership guard', () => {
 	const cachedNote = (id: number, title: string) => ({
-		id, title, body: 'Body', starred: false, pinned: false, tags: [],
+		id, title, body: 'Body', starred: false, tags: [],
 		server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z',
 		is_dirty: false, is_new: false,
 	});

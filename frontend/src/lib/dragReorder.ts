@@ -1,6 +1,6 @@
 /**
  * Pointer-driven drag reordering, shared by the editor's list items and the
- * pinned notes in the list pane.
+ * starred notes in the list pane.
  *
  * Pointer events rather than HTML5 drag-and-drop, so one code path serves
  * mouse, pen and touch — the last matters because CrapNote is a PWA that is

@@ -1,41 +1,40 @@
 /**
- * Ordering for the notes list.
+ * Ordering for the notes lists.
  *
- * Pinned notes sit at the top in an order the user sets by dragging them
- * (`pin_order`, ascending, persisted server-side). Everything else follows in
- * order of last touch. Unpinned notes always carry `pin_order === 0`, so for
- * them the pin term drops out and recency decides — which is why unpinning has
- * to reset the column server-side.
+ * The main list is in order of last touch and nothing overrides that. The
+ * Starred list is the user's own: they arrange it by hand (`star_order`,
+ * ascending from 1, persisted server-side) and a newly starred note joins the
+ * end. An unstarred note always carries `star_order === 0`.
  */
 
 export interface OrderableNote {
-	pinned: boolean;
-	pin_order?: number;
+	starred: boolean;
+	star_order?: number;
 }
 
-/**
- * Comparator for the notes list. `updatedAt` pulls the recency timestamp out,
- * because the cached and server shapes name that field differently.
- */
-export function compareNotes<T extends OrderableNote>(
-	a: T,
-	b: T,
-	updatedAt: (n: T) => string
-): number {
-	if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-	if (a.pinned && b.pinned) {
-		const order = (a.pin_order ?? 0) - (b.pin_order ?? 0);
-		if (order !== 0) return order;
-	}
+function newestFirst<T>(a: T, b: T, updatedAt: (n: T) => string): number {
 	return new Date(updatedAt(b)).getTime() - new Date(updatedAt(a)).getTime();
 }
 
-/** Sorts a copy of the list into display order. */
-export function sortNotes<T extends OrderableNote>(
+/** 0 or missing means "position not known yet", which belongs at the end. */
+function position(n: OrderableNote): number {
+	return n.star_order || Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * Sorts a copy of the list, latest edit first. `updatedAt` pulls the timestamp
+ * out, because the cached and server shapes name that field differently.
+ */
+export function sortByRecency<T>(list: T[], updatedAt: (n: T) => string): T[] {
+	return [...list].sort((a, b) => newestFirst(a, b, updatedAt));
+}
+
+/** Sorts a copy of the Starred list into the order the user gave it. */
+export function sortByStarOrder<T extends OrderableNote>(
 	list: T[],
 	updatedAt: (n: T) => string
 ): T[] {
-	return [...list].sort((a, b) => compareNotes(a, b, updatedAt));
+	return [...list].sort((a, b) => position(a) - position(b) || newestFirst(a, b, updatedAt));
 }
 
 /**
@@ -52,28 +51,19 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
 }
 
 /**
- * Applies a pinned-note reorder to the whole list, renumbering `pin_order` so
- * the local array matches what the server is about to be told. Unpinned notes
- * keep their positions and their zero.
+ * Moves a note within the Starred list and renumbers it, so the local array
+ * matches what the server is about to be told.
  */
-export function reorderPinned<T extends OrderableNote>(list: T[], from: number, to: number): T[] {
-	const pinned = list.filter((n) => n.pinned);
-	const rest = list.filter((n) => !n.pinned);
-	const moved = moveItem(pinned, from, to);
-	if (moved === pinned) return list;
-	return [...moved.map((n, i) => ({ ...n, pin_order: i })), ...rest];
+export function reorderStarred<T extends OrderableNote>(list: T[], from: number, to: number): T[] {
+	const moved = moveItem(list, from, to);
+	if (moved === list) return list;
+	return moved.map((n, i) => ({ ...n, star_order: i + 1 }));
 }
 
 /**
- * The pin_order a note should take to sit above every currently pinned note —
- * the client-side mirror of the server's `MIN(pin_order) - 1` in SetPinned.
- *
- * Needed for pinning while offline, where no server round-trip assigns one and
- * the note would otherwise keep its stale 0 and sort below notes pinned
- * earlier online.
+ * The position a newly starred note takes: after every other starred note.
+ * Mirrors the server's `MAX(star_order) + 1`, for starring while offline.
  */
-export function nextPinOrder(list: OrderableNote[]): number {
-	const orders = list.filter((n) => n.pinned).map((n) => n.pin_order ?? 0);
-	if (orders.length === 0) return 0;
-	return Math.min(...orders) - 1;
+export function nextStarOrder(list: OrderableNote[]): number {
+	return Math.max(0, ...list.filter((n) => n.starred).map((n) => n.star_order ?? 0)) + 1;
 }

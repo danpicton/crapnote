@@ -35,8 +35,8 @@ claude mcp add --transport http crapnote https://notes.example.com/mcp \
 
 ## What it exposes
 
-One tool per bearer-reachable API operation — notes CRUD, star/pin/lock,
-pin reordering, archive, tags, note–tag associations, trash, export
+One tool per bearer-reachable API operation — notes CRUD, star/lock,
+starred-note reordering, archive, tags, note–tag associations, trash, export
 (base64 ZIP), image upload/fetch, `auth_me`, and token list/revoke. Tool
 names are the operation names from the API contract (`notes_list`,
 `tags_create`, `trash_empty`, …).

@@ -238,7 +238,7 @@ func Registry() []Operation {
 		// ── Notes ───────────────────────────────────────────────────────
 		{
 			Name: "notes_list", Method: "GET", Path: "/api/notes", Scope: ScopeRead,
-			Description: "List your notes, optionally filtered. Use the search param for full-text (FTS5) search.",
+			Description: "List your notes, optionally filtered. Use the search param for full-text (FTS5) search. Most recently updated first; starred=true returns the starred list in your own order.",
 			Params: append([]Param{
 				{Name: "starred", In: InQuery, Type: TypeBoolean, Description: "Filter by starred flag: true returns only starred notes, false only unstarred. Omit for all notes."},
 				{Name: "tag", In: InQuery, Type: TypeInteger, Description: "Only notes carrying this tag ID. Omit, or pass 0, for notes with any or no tag."},
@@ -279,21 +279,16 @@ func Registry() []Operation {
 			Params:      []Param{noteID()},
 		},
 		{
-			Name: "notes_toggle_pin", Method: "PATCH", Path: "/api/notes/{id}/pin", Scope: ScopeWrite,
-			Description: "Toggle a note's pinned flag; returns the updated note.",
-			Params:      []Param{noteID()},
-		},
-		{
 			Name: "notes_toggle_lock", Method: "PATCH", Path: "/api/notes/{id}/lock", Scope: ScopeWrite,
 			Description: "Toggle a note's locked flag (locked notes refuse edits and deletion); returns the updated note.",
 			Params:      []Param{noteID()},
 		},
 		{
-			Name: "notes_reorder_pins", Method: "PUT", Path: "/api/notes/pins/order", Scope: ScopeWrite,
-			Description: "Set the display order of your pinned notes.",
+			Name: "notes_reorder_starred", Method: "PUT", Path: "/api/notes/starred/order", Scope: ScopeWrite,
+			Description: "Set the order of your starred notes. Newly starred notes join the end.",
 			Response:    ResponseNone,
 			Params: []Param{
-				{Name: "ids", In: InBody, Type: TypeIntArray, Required: true, Description: "Pinned note IDs, top first."},
+				{Name: "ids", In: InBody, Type: TypeIntArray, Required: true, Description: "Starred note IDs, top first. Starred notes left out keep their place."},
 			},
 		},
 		{

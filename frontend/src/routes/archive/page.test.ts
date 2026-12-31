@@ -26,7 +26,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 import { api, ApiError, OfflineError } from '$lib/api';
 
 const mockNote = (overrides = {}) => ({
-	id: 1, title: 'Archived Note', body: '', starred: false, pinned: false, archived: true, locked: false,
+	id: 1, title: 'Archived Note', body: '', starred: false, archived: true, locked: false,
 	created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z',
 	...overrides,
 });

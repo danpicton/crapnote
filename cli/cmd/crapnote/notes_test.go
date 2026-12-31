@@ -10,8 +10,7 @@ import (
 	"github.com/danpicton/crapnote/cli/client"
 )
 
-const testNoteJSON = `{"id":7,"title":"T","body":"B","starred":false,"pinned":true,
-	"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
+const testNoteJSON = `{"id":7,"title":"T","body":"B","starred":false,"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
 
 func TestNotesCreateSendsTitleAndBodyFlag(t *testing.T) {
 	var gotBody []byte
@@ -217,12 +216,11 @@ func TestNoteFlagsRendersEveryFlag(t *testing.T) {
 		want string
 	}{
 		{"none", client.Note{}, "-"},
-		{"pinned", client.Note{Pinned: true}, "P"},
 		{"starred", client.Note{Starred: true}, "*"},
 		{"archived", client.Note{Archived: true}, "A"},
 		{"locked", client.Note{Locked: true}, "L"},
-		{"all", client.Note{Pinned: true, Starred: true, Archived: true, Locked: true}, "P*AL"},
-		{"pinned and locked", client.Note{Pinned: true, Locked: true}, "PL"},
+		{"all", client.Note{Starred: true, Archived: true, Locked: true}, "*AL"},
+		{"starred and locked", client.Note{Starred: true, Locked: true}, "*L"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -235,8 +233,7 @@ func TestNoteFlagsRendersEveryFlag(t *testing.T) {
 
 func TestNotesListShowsLockFlag(t *testing.T) {
 	srv := newAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"id":7,"title":"T","body":"","starred":false,"pinned":false,
-			"archived":false,"locked":true,"created_at":"2026-01-01T00:00:00Z",
+		_, _ = w.Write([]byte(`[{"id":7,"title":"T","body":"","starred":false,"archived":false,"locked":true,"created_at":"2026-01-01T00:00:00Z",
 			"updated_at":"2026-01-01T00:00:00Z"}]`))
 	})
 

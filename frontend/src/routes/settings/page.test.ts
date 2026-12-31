@@ -167,7 +167,7 @@ describe('Settings — Import', () => {
 
 	it('documents metadata and archive limits that cannot be restored', () => {
 		render(SettingsPage);
-		expect(screen.getByText(/active, unpinned and unlocked/i)).toBeInTheDocument();
+		expect(screen.getByText(/active, unstarred and unlocked/i)).toBeInTheDocument();
 		expect(screen.getByText(/fresh IDs and timestamps/i)).toBeInTheDocument();
 		expect(screen.getByText(/tags are not restored/i)).toBeInTheDocument();
 		expect(screen.getByText(/100 MB compressed/i)).toBeInTheDocument();

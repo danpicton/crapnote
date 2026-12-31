@@ -94,20 +94,6 @@ func TestService_ToggleStar(t *testing.T) {
 	}
 }
 
-func TestService_TogglePin(t *testing.T) {
-	svc, userID := newTestService(t)
-	ctx := context.Background()
-
-	note, _ := svc.Create(ctx, userID, "T", "")
-	toggled, err := svc.TogglePin(ctx, note.ID, userID)
-	if err != nil {
-		t.Fatalf("TogglePin: %v", err)
-	}
-	if !toggled.Pinned {
-		t.Fatal("expected pinned after toggle")
-	}
-}
-
 func TestService_Delete_MovesToTrash(t *testing.T) {
 	svc, userID := newTestService(t)
 	ctx := context.Background()

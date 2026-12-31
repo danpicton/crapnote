@@ -67,7 +67,7 @@ func TestServiceImport_RestoresNotesAndSharedImageReferences(t *testing.T) {
 		t.Fatalf("imported notes = %#v", got)
 	}
 	for _, note := range got {
-		if note.Archived || note.Pinned || note.Locked || note.Starred {
+		if note.Archived || note.Locked || note.Starred {
 			t.Errorf("imported note has restored metadata: %#v", note)
 		}
 	}

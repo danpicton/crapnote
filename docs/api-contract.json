@@ -239,7 +239,7 @@
       "scope": "read",
       "admin_only": false,
       "cookie_only": false,
-      "description": "List your notes, optionally filtered. Use the search param for full-text (FTS5) search.",
+      "description": "List your notes, optionally filtered. Use the search param for full-text (FTS5) search. Most recently updated first; starred=true returns the starred list in your own order.",
       "params": [
         {
           "name": "starred",
@@ -402,26 +402,6 @@
       "response": "json"
     },
     {
-      "name": "notes_toggle_pin",
-      "method": "PATCH",
-      "path": "/api/notes/{id}/pin",
-      "scope": "write",
-      "admin_only": false,
-      "cookie_only": false,
-      "description": "Toggle a note's pinned flag; returns the updated note.",
-      "params": [
-        {
-          "name": "id",
-          "in": "path",
-          "type": "integer",
-          "required": true,
-          "description": "Note ID."
-        }
-      ],
-      "request": "json",
-      "response": "json"
-    },
-    {
       "name": "notes_toggle_lock",
       "method": "PATCH",
       "path": "/api/notes/{id}/lock",
@@ -442,20 +422,20 @@
       "response": "json"
     },
     {
-      "name": "notes_reorder_pins",
+      "name": "notes_reorder_starred",
       "method": "PUT",
-      "path": "/api/notes/pins/order",
+      "path": "/api/notes/starred/order",
       "scope": "write",
       "admin_only": false,
       "cookie_only": false,
-      "description": "Set the display order of your pinned notes.",
+      "description": "Set the order of your starred notes. Newly starred notes join the end.",
       "params": [
         {
           "name": "ids",
           "in": "body",
           "type": "array:integer",
           "required": true,
-          "description": "Pinned note IDs, top first."
+          "description": "Starred note IDs, top first. Starred notes left out keep their place."
         }
       ],
       "request": "json",

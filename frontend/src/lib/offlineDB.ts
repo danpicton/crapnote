@@ -3,9 +3,8 @@ export interface CachedNote {
 	title: string;
 	body: string;
 	starred: boolean;
-	pinned: boolean;
 	locked?: boolean;           // absent on records cached before locking shipped
-	pin_order?: number;         // drag position among pinned notes; absent means 0
+	star_order?: number;        // position in the Starred list, from 1; 0 or absent when unstarred
 	tags: Array<{ id: number; name: string }>;  // cached for offline tag-filtering
 	server_updated_at: string;  // server's updated_at when we last fetched — used for conflict detection
 	local_updated_at: string;   // ISO string of last local modification
@@ -13,7 +12,7 @@ export interface CachedNote {
 	is_new: boolean;            // created offline; no server ID yet
 	deleted_offline?: boolean;  // deleted while offline; replay DELETE on sync
 	archived_offline?: boolean; // archived while offline; replay archive on sync
-	/** starred/pinned/locked were toggled offline: the cached values are the
+	/** starred/locked were toggled offline: the cached values are the
 	 * user's DESIRED state. Sync reconciles by comparing with the server and
 	 * calling the toggle endpoints only where they differ — never by
 	 * replaying toggles blind, which could double-flip. */
@@ -23,7 +22,7 @@ export interface CachedNote {
 	 * overwrite state set from another device (in particular, never strip a
 	 * lock the user didn't explicitly remove). Absent on legacy entries —
 	 * treated as all-toggled. */
-	flags_toggled?: { starred?: boolean; pinned?: boolean; locked?: boolean };
+	flags_toggled?: { starred?: boolean; locked?: boolean };
 }
 
 /**
@@ -33,9 +32,8 @@ export interface CachedNote {
  */
 export interface NoteFlags {
 	starred: boolean;
-	pinned: boolean;
 	locked: boolean;
-	pin_order: number;
+	star_order: number;
 }
 
 /**
@@ -43,7 +41,7 @@ export interface NoteFlags {
  *
  * Several places rebuild a CachedNote — the sync reconcilers, the conflict
  * path, the offline action queue, the list merge. Each used to spell these
- * fields out by hand, and twice now a newly added field (`pin_order`) was
+ * fields out by hand, and twice now a newly added field was
  * fixed in some of those literals and silently dropped by the others. Adding a
  * field here reaches every rebuild at once.
  *
@@ -61,14 +59,13 @@ export function noteFlags(
 	const or = fallback ?? {};
 	return {
 		starred: from.starred ?? or.starred ?? false,
-		pinned: from.pinned ?? or.pinned ?? false,
 		locked: from.locked ?? or.locked ?? false,
-		pin_order: from.pin_order ?? or.pin_order ?? 0,
+		star_order: from.star_order ?? or.star_order ?? 0,
 	};
 }
 
 const DB_NAME = 'crapnote-notes-v2';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE = 'notes';
 // Key/value store holding the id of the user the cached notes belong to.
 // The store is shared per-browser, so every read-for-display and every sync
@@ -77,13 +74,56 @@ const STORE = 'notes';
 const META_STORE = 'meta';
 const OWNER_KEY = 'owner';
 
+/** What a note looked like in a version-2 store, when notes could be pinned. */
+type PinnedEraNote = Omit<CachedNote, 'flags_toggled'> & {
+	pinned?: boolean;
+	pin_order?: number;
+	flags_toggled?: { starred?: boolean; pinned?: boolean; locked?: boolean };
+};
+
+/**
+ * The device-side half of server migration 017: pinned notes become starred,
+ * and the starred list is numbered with the pinned ones first. A pin or unpin
+ * still waiting to sync is carried over as a star, so it isn't lost.
+ *
+ * Runs inside the version-change transaction: it either all applies or the
+ * store stays as it was, unsynced writing included.
+ */
+function turnPinsIntoStars(store: IDBObjectStore): void {
+	const req = store.getAll();
+	req.onsuccess = () => {
+		const notes = req.result as PinnedEraNote[];
+		const byStarredListOrder = notes
+			.filter((n) => n.starred || n.pinned)
+			.sort(
+				(a, b) =>
+					Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
+					(a.pin_order ?? 0) - (b.pin_order ?? 0) ||
+					new Date(b.local_updated_at).getTime() - new Date(a.local_updated_at).getTime()
+			);
+		const positions = new Map(byStarredListOrder.map((n, i) => [n.id, i + 1]));
+		for (const { pinned, pin_order: _dropped, flags_toggled, ...note } of notes) {
+			const { pinned: pinToggled, ...toggled } = flags_toggled ?? {};
+			if (pinToggled) toggled.starred = true;
+			store.put({
+				...note,
+				starred: note.starred || (pinned ?? false),
+				star_order: positions.get(note.id) ?? 0,
+				...(flags_toggled ? { flags_toggled: toggled } : {}),
+			} satisfies CachedNote);
+		}
+	};
+}
+
 export function openOfflineDB(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const req = indexedDB.open(DB_NAME, DB_VERSION);
 		req.onupgradeneeded = (e) => {
-			const db = (e.target as IDBOpenDBRequest).result;
+			const db = req.result;
 			if (!db.objectStoreNames.contains(STORE)) {
 				db.createObjectStore(STORE, { keyPath: 'id' });
+			} else if (e.oldVersion < 3 && req.transaction) {
+				turnPinsIntoStars(req.transaction.objectStore(STORE));
 			}
 			if (!db.objectStoreNames.contains(META_STORE)) {
 				db.createObjectStore(META_STORE, { keyPath: 'key' });
@@ -172,6 +212,26 @@ export function updateCachedNote(
 		};
 		tx.oncomplete = () => resolve();
 		tx.onabort = () => reject(tx.error ?? new Error('Cache update aborted'));
+		tx.onerror = () => reject(tx.error);
+	});
+}
+
+/**
+ * Records a hand-set Starred order on the cached notes, so the list looks the
+ * same offline. Only positions change: unsynced writing on a note survives.
+ * IDs that aren't cached are skipped.
+ */
+export function setStarOrder(db: IDBDatabase, ids: number[]): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(STORE, 'readwrite');
+		const store = tx.objectStore(STORE);
+		ids.forEach((id, i) => {
+			const req = store.get(id);
+			req.onsuccess = () => {
+				if (req.result) store.put({ ...(req.result as CachedNote), star_order: i + 1 });
+			};
+		});
+		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
 	});
 }

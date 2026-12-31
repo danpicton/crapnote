@@ -37,7 +37,7 @@ cli/
 | `notes get ID` | `GET /api/notes/{id}` |
 | `notes update ID [--title T] [--body B \| --body-file F]` | `PUT /api/notes/{id}` |
 | `notes delete ID` (moves to trash) | `DELETE /api/notes/{id}` |
-| `notes star ID` / `notes pin ID` (toggles) | `PATCH /api/notes/{id}/star` / `…/pin` |
+| `notes star ID` (toggle) | `PATCH /api/notes/{id}/star` |
 | `notes archive ID` / `notes unarchive ID` | `PATCH /api/notes/{id}/archive` / `…/unarchive` |
 | `archive list` | `GET /api/archive` |
 | `search QUERY` | `GET /api/notes?search=…` (FTS5 — no separate endpoint) |

@@ -17,7 +17,6 @@ const makeNote = (id: number) => ({
 	title: 'Secret',
 	body: 'Body',
 	starred: false,
-	pinned: false,
 	tags: [],
 	server_updated_at: '2024-01-01T00:00:00Z',
 	local_updated_at: '2024-01-01T00:00:00Z',

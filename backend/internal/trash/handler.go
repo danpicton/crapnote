@@ -126,6 +126,7 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 type entryResponse struct {
 	NoteID            int64  `json:"note_id"`
 	Title             string `json:"title"`
+	Body              string `json:"body"`
 	DeletedAt         string `json:"deleted_at"`
 	PermanentDeleteAt string `json:"permanent_delete_at"`
 }
@@ -134,6 +135,7 @@ func toResponse(e *Entry) entryResponse {
 	return entryResponse{
 		NoteID:            e.NoteID,
 		Title:             e.Title,
+		Body:              e.Body,
 		DeletedAt:         e.DeletedAt.Format("2006-01-02T15:04:05Z"),
 		PermanentDeleteAt: e.PermanentDeleteAt.Format("2006-01-02T15:04:05Z"),
 	}

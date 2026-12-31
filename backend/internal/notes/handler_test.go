@@ -210,34 +210,6 @@ func TestNotesHandler_ToggleStar(t *testing.T) {
 	}
 }
 
-func TestNotesHandler_TogglePin(t *testing.T) {
-	h, user := newHandlerFixture(t)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/notes", bytes.NewBufferString(`{"title":"Pin me"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req = withUser(req, user)
-	w := httptest.NewRecorder()
-	h.Create(w, req)
-	var created map[string]any
-	json.NewDecoder(w.Body).Decode(&created) //nolint:errcheck
-	id := int64(created["id"].(float64))
-
-	req2 := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/notes/%d/pin", id), nil)
-	req2.SetPathValue("id", fmt.Sprintf("%d", id))
-	req2 = withUser(req2, user)
-	w2 := httptest.NewRecorder()
-	h.TogglePin(w2, req2)
-
-	if w2.Code != http.StatusOK {
-		t.Fatalf("TogglePin: expected 200, got %d", w2.Code)
-	}
-	var resp map[string]any
-	json.NewDecoder(w2.Body).Decode(&resp) //nolint:errcheck
-	if resp["pinned"] != true {
-		t.Fatalf("expected pinned=true, got %v", resp["pinned"])
-	}
-}
-
 func TestNotesHandler_Get_NotFound(t *testing.T) {
 	h, user := newHandlerFixture(t)
 
@@ -493,13 +465,13 @@ func TestNotesHandler_List_ClampsExcessiveLimit(t *testing.T) {
 
 	var resp []map[string]any
 	json.NewDecoder(w.Body).Decode(&resp) //nolint:errcheck
-	if len(resp) != 100 { // MaxPageSize from httpx
+	if len(resp) != 100 {                 // MaxPageSize from httpx
 		t.Fatalf("expected response clamped to 100, got %d", len(resp))
 	}
 }
 
-// createPinned makes a note through the handler and pins it, returning its ID.
-func createPinned(t *testing.T, h *notes.Handler, user *auth.User, title string) int64 {
+// createStarred makes a note through the handler and stars it, returning its ID.
+func createStarred(t *testing.T, h *notes.Handler, user *auth.User, title string) int64 {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/notes",
@@ -516,90 +488,67 @@ func createPinned(t *testing.T, h *notes.Handler, user *auth.User, title string)
 	}
 	json.NewDecoder(w.Body).Decode(&created) //nolint:errcheck
 
-	pin := httptest.NewRequest(http.MethodPatch,
-		fmt.Sprintf("/api/notes/%d/pin", created.ID), nil)
-	pin.SetPathValue("id", fmt.Sprint(created.ID))
-	pin = withUser(pin, user)
-	pw := httptest.NewRecorder()
-	h.TogglePin(pw, pin)
-	if pw.Code != http.StatusOK {
-		t.Fatalf("pin %s: %d: %s", title, pw.Code, pw.Body.String())
+	star := httptest.NewRequest(http.MethodPatch,
+		fmt.Sprintf("/api/notes/%d/star", created.ID), nil)
+	star.SetPathValue("id", fmt.Sprint(created.ID))
+	star = withUser(star, user)
+	sw := httptest.NewRecorder()
+	h.ToggleStar(sw, star)
+	if sw.Code != http.StatusOK {
+		t.Fatalf("star %s: %d: %s", title, sw.Code, sw.Body.String())
 	}
 	return created.ID
 }
 
-func listIDs(t *testing.T, h *notes.Handler, user *auth.User) []int64 {
-	t.Helper()
-	req := withUser(httptest.NewRequest(http.MethodGet, "/api/notes", nil), user)
-	w := httptest.NewRecorder()
-	h.List(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("list: %d: %s", w.Code, w.Body.String())
-	}
-	var got []struct {
-		ID int64 `json:"id"`
-	}
-	json.NewDecoder(w.Body).Decode(&got) //nolint:errcheck
-	out := make([]int64, len(got))
-	for i, n := range got {
-		out[i] = n.ID
-	}
-	return out
-}
-
-func TestNotesHandler_ReorderPins(t *testing.T) {
+func TestNotesHandler_ReorderStarred(t *testing.T) {
 	h, user := newHandlerFixture(t)
 
-	a := createPinned(t, h, user, "a")
-	b := createPinned(t, h, user, "b")
-	c := createPinned(t, h, user, "c")
+	a := createStarred(t, h, user, "a")
+	b := createStarred(t, h, user, "b")
+	c := createStarred(t, h, user, "c")
 
 	body := fmt.Sprintf(`{"ids":[%d,%d,%d]}`, b, c, a)
-	req := httptest.NewRequest(http.MethodPut, "/api/notes/pins/order",
+	req := httptest.NewRequest(http.MethodPut, "/api/notes/starred/order",
 		bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	req = withUser(req, user)
 	w := httptest.NewRecorder()
 
-	h.ReorderPins(w, req)
+	h.ReorderStarred(w, req)
 
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String())
 	}
-	got := listIDs(t, h, user)
-	if len(got) != 3 || got[0] != b || got[1] != c || got[2] != a {
-		t.Fatalf("got order %v, want %v", got, []int64{b, c, a})
+
+	listReq := withUser(httptest.NewRequest(http.MethodGet, "/api/notes?starred=true", nil), user)
+	lw := httptest.NewRecorder()
+	h.List(lw, listReq)
+	var got []struct {
+		ID        int64 `json:"id"`
+		StarOrder *int  `json:"star_order"`
+	}
+	json.NewDecoder(lw.Body).Decode(&got) //nolint:errcheck
+	if len(got) != 3 || got[0].ID != b || got[1].ID != c || got[2].ID != a {
+		t.Fatalf("got order %+v, want %v", got, []int64{b, c, a})
+	}
+	// Clients need the slot to place notes starred or shown offline.
+	for i, n := range got {
+		if n.StarOrder == nil || *n.StarOrder != i+1 {
+			t.Fatalf("note %d: star_order = %v, want %d", n.ID, n.StarOrder, i+1)
+		}
 	}
 }
 
-func TestNotesHandler_ReorderPinsExposesPinOrder(t *testing.T) {
-	h, user := newHandlerFixture(t)
-	createPinned(t, h, user, "a")
-
-	req := withUser(httptest.NewRequest(http.MethodGet, "/api/notes", nil), user)
-	w := httptest.NewRecorder()
-	h.List(w, req)
-
-	var got []map[string]any
-	json.NewDecoder(w.Body).Decode(&got) //nolint:errcheck
-	if len(got) != 1 {
-		t.Fatalf("expected one note, got %d", len(got))
-	}
-	if _, ok := got[0]["pin_order"]; !ok {
-		t.Fatalf("pin_order missing from the note response: %v", got[0])
-	}
-}
-
-func TestNotesHandler_ReorderPinsRejectsBadBody(t *testing.T) {
+func TestNotesHandler_ReorderStarredRejectsBadBody(t *testing.T) {
 	h, user := newHandlerFixture(t)
 
-	req := httptest.NewRequest(http.MethodPut, "/api/notes/pins/order",
+	req := httptest.NewRequest(http.MethodPut, "/api/notes/starred/order",
 		bytes.NewBufferString(`{"ids":"nope"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withUser(req, user)
 	w := httptest.NewRecorder()
 
-	h.ReorderPins(w, req)
+	h.ReorderStarred(w, req)
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())

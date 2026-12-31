@@ -14,7 +14,7 @@ vi.mock('$lib/api', () => ({
 import { api } from '$lib/api';
 
 const note = (locked: boolean) => ({
-	id: 7, title: 'Archived note', body: '', starred: false, pinned: false,
+	id: 7, title: 'Archived note', body: '', starred: false,
 	archived: true, locked, created_at: '', updated_at: '',
 });
 

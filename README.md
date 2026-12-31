@@ -141,7 +141,7 @@ Docker image.
 | Variable | Default | Description |
 |---|---|---|
 | `PUBLIC_SYNC_INTERVAL_MS` | `30000` | Heartbeat interval (ms) for the offline sync loop that flushes dirty notes and pulls server changes. Clamped to a minimum of 5000. |
-| `PUBLIC_OFFLINE_NOTES_COUNT` | `50` | How many most-recent notes to mirror into IndexedDB for offline use (full body + tags, so they can be opened and edited offline). Pinned notes are always mirrored on top of this count. Clamped to a minimum of 1. |
+| `PUBLIC_OFFLINE_NOTES_COUNT` | `50` | How many most-recent notes to mirror into IndexedDB for offline use (full body + tags, so they can be opened and edited offline). Starred notes are always mirrored on top of this count. Clamped to a minimum of 1. |
 
 ---
 
@@ -164,7 +164,7 @@ Migrations live in `backend/internal/db/migrations/` as versioned SQL files (`00
 | `users` | User accounts — username, bcrypt password hash, salt, admin flag, `api_tokens_enabled` flag |
 | `api_tokens` | Bearer API tokens — SHA-256 hash, `cnp_`-prefixed display prefix, scope, expiry, `last_used_at`, `revoked_at` |
 | `sessions` | Login sessions — token ID, user reference, expiry timestamp |
-| `notes` | The notes themselves — title, body (markdown), starred/pinned/archived flags, per-user |
+| `notes` | The notes themselves — title, body (markdown), starred flag and starred-list position, archived/locked flags, per-user |
 | `tags` | Tag definitions — name, per-user, unique per user |
 | `note_tags` | Many-to-many join between notes and tags |
 | `trash` | Soft-delete records — points to a note in `notes`, records when it was deleted (permanent deletion after 7 days) |
@@ -194,7 +194,7 @@ the ZIP; reliable missing-bundle detection needs an export manifest, tracked in
 is used to reject those otherwise valid exports.
 
 The export format does not contain restoration metadata. Imported notes are
-therefore unpinned, unlocked and unstarred, with fresh IDs and timestamps; tags
+therefore unlocked and unstarred, with fresh IDs and timestamps; tags
 and archived state are not reconstructed.
 
 Import accepts at most **100 MB compressed**, **2,000 ZIP entries**, and **200

@@ -41,7 +41,6 @@ export {
 	noop as Minus,
 	noop as Moon,
 	noop as MoreHorizontal,
-	noop as Pin,
 	noop as Plus,
 	noop as Quote,
 	noop as Redo2,

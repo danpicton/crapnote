@@ -37,8 +37,7 @@ func newRecordingServer(t *testing.T, status int, respBody string) (*client.Clie
 	return client.New(srv.URL, "cnp_testtoken"), rec
 }
 
-const noteJSON = `{"id":7,"title":"T","body":"B","starred":false,"pinned":false,
-	"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
+const noteJSON = `{"id":7,"title":"T","body":"B","starred":false,"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
 
 func TestCreateNotePostsTitleAndBody(t *testing.T) {
 	c, rec := newRecordingServer(t, http.StatusCreated, noteJSON)
@@ -112,7 +111,7 @@ func TestDeleteNoteMovesToTrash(t *testing.T) {
 
 func TestToggleStarPatchesAndReturnsUpdatedNote(t *testing.T) {
 	c, rec := newRecordingServer(t, http.StatusOK,
-		`{"id":7,"title":"T","body":"B","starred":true,"pinned":false,"archived":false,
+		`{"id":7,"title":"T","body":"B","starred":true,"archived":false,
 		  "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`)
 
 	note, err := c.ToggleStar(context.Background(), 7)
@@ -124,17 +123,6 @@ func TestToggleStarPatchesAndReturnsUpdatedNote(t *testing.T) {
 	}
 	if !note.Starred {
 		t.Error("note.Starred = false, want true after toggle")
-	}
-}
-
-func TestTogglePinPatchesPinEndpoint(t *testing.T) {
-	c, rec := newRecordingServer(t, http.StatusOK, noteJSON)
-
-	if _, err := c.TogglePin(context.Background(), 7); err != nil {
-		t.Fatalf("TogglePin: %v", err)
-	}
-	if rec.Method != http.MethodPatch || rec.Path != "/api/notes/7/pin" {
-		t.Errorf("request = %s %s, want PATCH /api/notes/7/pin", rec.Method, rec.Path)
 	}
 }
 

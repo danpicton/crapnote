@@ -1,62 +1,53 @@
 import { describe, it, expect } from 'vitest';
-import { compareNotes, sortNotes, moveItem, reorderPinned, nextPinOrder } from './noteOrder';
+import { sortByRecency, sortByStarOrder, moveItem, reorderStarred, nextStarOrder } from './noteOrder';
 
 interface N {
 	id: number;
-	pinned: boolean;
-	pin_order?: number;
+	starred: boolean;
+	star_order?: number;
 	updated_at: string;
 }
 
 const at = (n: N) => n.updated_at;
-const note = (id: number, pinned: boolean, pin_order = 0, updated_at = '2024-01-01T00:00:00Z'): N => ({
+const JAN = '2024-01-01T00:00:00Z';
+const JUN = '2024-06-01T00:00:00Z';
+const plain = (id: number, updated_at = JAN): N => ({ id, starred: false, star_order: 0, updated_at });
+const starred = (id: number, star_order: number, updated_at = JAN): N => ({
 	id,
-	pinned,
-	pin_order,
+	starred: true,
+	star_order,
 	updated_at,
 });
 const ids = (list: N[]) => list.map((n) => n.id);
 
-describe('compareNotes', () => {
-	it('puts pinned notes ahead of unpinned ones', () => {
-		expect(compareNotes(note(1, true), note(2, false), at)).toBeLessThan(0);
-		expect(compareNotes(note(2, false), note(1, true), at)).toBeGreaterThan(0);
-	});
-
-	it('orders pinned notes by their drag position, not recency', () => {
-		const older = note(1, true, 0, '2024-01-01T00:00:00Z');
-		const newer = note(2, true, 1, '2024-06-01T00:00:00Z');
-		expect(compareNotes(older, newer, at)).toBeLessThan(0);
-	});
-
-	it('falls back to recency for unpinned notes', () => {
-		const older = note(1, false, 0, '2024-01-01T00:00:00Z');
-		const newer = note(2, false, 0, '2024-06-01T00:00:00Z');
-		expect(compareNotes(newer, older, at)).toBeLessThan(0);
-	});
-
-	it('treats a missing pin_order as 0', () => {
-		const a: N = { id: 1, pinned: true, updated_at: '2024-01-01T00:00:00Z' };
-		const b = note(2, true, 1);
-		expect(compareNotes(a, b, at)).toBeLessThan(0);
-	});
-});
-
-describe('sortNotes', () => {
-	it('produces pinned-by-order then unpinned-by-recency', () => {
-		const list = [
-			note(1, false, 0, '2024-01-01T00:00:00Z'),
-			note(2, true, 1),
-			note(3, false, 0, '2024-06-01T00:00:00Z'),
-			note(4, true, 0),
-		];
-		expect(ids(sortNotes(list, at))).toEqual([4, 2, 3, 1]);
+describe('sortByRecency', () => {
+	it('puts the latest edit first, whether or not a note is starred', () => {
+		const list = [starred(1, 1, JAN), plain(2, JUN), starred(3, 2, '2024-03-01T00:00:00Z')];
+		expect(ids(sortByRecency(list, at))).toEqual([2, 3, 1]);
 	});
 
 	it('leaves the input array alone', () => {
-		const list = [note(1, false), note(2, true)];
-		sortNotes(list, at);
+		const list = [plain(1, JAN), plain(2, JUN)];
+		sortByRecency(list, at);
 		expect(ids(list)).toEqual([1, 2]);
+	});
+});
+
+describe('sortByStarOrder', () => {
+	it('follows the hand-set order, not recency', () => {
+		const list = [starred(1, 2, JUN), starred(2, 1, JAN)];
+		expect(ids(sortByStarOrder(list, at))).toEqual([2, 1]);
+	});
+
+	it('settles a tie by recency', () => {
+		// Two devices can each star a note offline and claim the same slot.
+		const list = [starred(1, 4, JAN), starred(2, 4, JUN)];
+		expect(ids(sortByStarOrder(list, at))).toEqual([2, 1]);
+	});
+
+	it('puts a starred note with no known position at the end', () => {
+		const unknown: N = { id: 9, starred: true, updated_at: JUN };
+		expect(ids(sortByStarOrder([unknown, starred(1, 1), { ...unknown, id: 8, star_order: 0 }], at))[0]).toBe(1);
 	});
 });
 
@@ -77,46 +68,29 @@ describe('moveItem', () => {
 	});
 });
 
-describe('reorderPinned', () => {
-	it('renumbers pin_order and keeps unpinned notes trailing', () => {
-		const list = [note(1, true, 0), note(2, true, 1), note(3, true, 2), note(9, false)];
-
-		const out = reorderPinned(list, 2, 0);
-
-		expect(ids(out)).toEqual([3, 1, 2, 9]);
-		expect(out.slice(0, 3).map((n) => n.pin_order)).toEqual([0, 1, 2]);
-	});
-
-	it('never touches the unpinned notes pin_order', () => {
-		const list = [note(1, true, 0), note(2, true, 1), note(9, false)];
-		const out = reorderPinned(list, 0, 1);
-		expect(out[2].pin_order).toBe(0);
+describe('reorderStarred', () => {
+	it('moves the note and numbers the list from 1', () => {
+		const out = reorderStarred([starred(1, 1), starred(2, 5), starred(3, 9)], 2, 0);
+		expect(ids(out)).toEqual([3, 1, 2]);
+		expect(out.map((n) => n.star_order)).toEqual([1, 2, 3]);
 	});
 
 	it('returns the original list when the move is a no-op', () => {
-		const list = [note(1, true, 0), note(2, true, 1)];
-		expect(reorderPinned(list, 1, 1)).toBe(list);
+		const list = [starred(1, 1), starred(2, 2)];
+		expect(reorderStarred(list, 1, 1)).toBe(list);
 	});
 });
 
-describe('nextPinOrder', () => {
-	it('claims the slot above every pinned note', () => {
-		// Mirrors the server's MIN(pin_order) - 1 in SetPinned.
-		expect(nextPinOrder([note(1, true, 0), note(2, true, -3), note(9, false)])).toBe(-4);
+describe('nextStarOrder', () => {
+	it('is the slot after every starred note', () => {
+		expect(nextStarOrder([starred(1, 1), starred(2, 7), plain(3)])).toBe(8);
 	});
 
-	it('is 0 when nothing is pinned yet', () => {
-		expect(nextPinOrder([note(9, false)])).toBe(0);
+	it('is 1 when nothing is starred', () => {
+		expect(nextStarOrder([plain(3)])).toBe(1);
 	});
 
-	it('ignores the pin_order of unpinned notes', () => {
-		const stale: N = { id: 9, pinned: false, pin_order: -50, updated_at: '2024-01-01T00:00:00Z' };
-		expect(nextPinOrder([note(1, true, 0), stale])).toBe(-1);
-	});
-
-	it('sorts a note given the next slot to the top', () => {
-		const list = [note(1, true, 0), note(2, true, -1), note(3, false)];
-		const promoted = { ...note(3, true, nextPinOrder(list)), pinned: true };
-		expect(ids(sortNotes([...list.slice(0, 2), promoted], at))).toEqual([3, 2, 1]);
+	it('ignores a leftover position on an unstarred note', () => {
+		expect(nextStarOrder([starred(1, 1), { ...plain(9), star_order: 50 }])).toBe(2);
 	});
 });

@@ -20,7 +20,6 @@ vi.mock('$lib/api', () => {
 			delete: vi.fn(),
 			archive: vi.fn(),
 			toggleStar: vi.fn(),
-			togglePin: vi.fn(),
 			toggleLock: vi.fn(),
 		},
 	},
@@ -54,7 +53,6 @@ const fakeCachedNote = (overrides: Partial<CachedNote> = {}): CachedNote => ({
 	title: 'Note',
 	body: 'Body',
 	starred: false,
-	pinned: false,
 	tags: [],
 	server_updated_at: '2024-01-01T00:00:00Z',
 	local_updated_at: '2024-01-02T00:00:00Z',
@@ -68,7 +66,6 @@ const fakeServerNote = (overrides = {}) => ({
 	title: 'Server Note',
 	body: 'Server Body',
 	starred: false,
-	pinned: false,
 	archived: false,
 	locked: false,
 	created_at: '2024-01-01T00:00:00Z',
@@ -618,20 +615,19 @@ describe('syncOfflineChanges — replay tolerates notes already gone server-side
 	});
 });
 
-describe('syncOfflineChanges — flag reconcile (star/pin/lock toggled offline)', () => {
+describe('syncOfflineChanges — flag reconcile (star/lock toggled offline)', () => {
 	it('toggles only the flags that differ from the server (desired state, not blind replay)', async () => {
 		// Desired: unlocked + starred. Server: locked + starred.
-		const note = fakeCachedNote({ id: 5, is_dirty: false, flags_dirty: true, starred: true, pinned: false, locked: false });
+		const note = fakeCachedNote({ id: 5, is_dirty: false, flags_dirty: true, starred: true, locked: false });
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([note]);
-		vi.mocked(api.notes.get).mockResolvedValue(fakeServerNote({ id: 5, starred: true, pinned: false, locked: true }));
-		vi.mocked(api.notes.toggleLock).mockResolvedValue(fakeServerNote({ id: 5, starred: true, pinned: false, locked: false, updated_at: '2024-01-06T00:00:00Z' }));
+		vi.mocked(api.notes.get).mockResolvedValue(fakeServerNote({ id: 5, starred: true, locked: true }));
+		vi.mocked(api.notes.toggleLock).mockResolvedValue(fakeServerNote({ id: 5, starred: true, locked: false, updated_at: '2024-01-06T00:00:00Z' }));
 		vi.mocked(offlineDB.getNote).mockResolvedValue(note);
 
 		const result = await syncOfflineChanges('online', 1);
 
 		expect(api.notes.toggleLock).toHaveBeenCalledWith(5);
 		expect(api.notes.toggleStar).not.toHaveBeenCalled();
-		expect(api.notes.togglePin).not.toHaveBeenCalled();
 		expect(api.notes.update).not.toHaveBeenCalled(); // no content push for flags-only
 		expect(offlineDB.upsertNote).toHaveBeenCalledWith(fakeDB, expect.objectContaining({
 			id: 5,
@@ -643,15 +639,14 @@ describe('syncOfflineChanges — flag reconcile (star/pin/lock toggled offline)'
 	});
 
 	it('clears the flag without any toggle calls when server already matches', async () => {
-		const note = fakeCachedNote({ id: 5, is_dirty: false, flags_dirty: true, starred: false, pinned: false, locked: false });
+		const note = fakeCachedNote({ id: 5, is_dirty: false, flags_dirty: true, starred: false, locked: false });
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([note]);
-		vi.mocked(api.notes.get).mockResolvedValue(fakeServerNote({ id: 5, starred: false, pinned: false, locked: false }));
+		vi.mocked(api.notes.get).mockResolvedValue(fakeServerNote({ id: 5, starred: false, locked: false }));
 		vi.mocked(offlineDB.getNote).mockResolvedValue(note);
 
 		const result = await syncOfflineChanges('online', 1);
 
 		expect(api.notes.toggleStar).not.toHaveBeenCalled();
-		expect(api.notes.togglePin).not.toHaveBeenCalled();
 		expect(api.notes.toggleLock).not.toHaveBeenCalled();
 		expect(offlineDB.upsertNote).toHaveBeenCalledWith(fakeDB, expect.objectContaining({ flags_dirty: false }));
 		expect(result.pushed.flags).toBe(1);
@@ -685,28 +680,42 @@ describe('syncOfflineChanges — flag reconcile (star/pin/lock toggled offline)'
 		expect(result.conflicts).toBe(0); // our own toggle bump is NOT a conflict
 	});
 
-	it("keeps the server's authoritative pin_order after an offline pin syncs", async () => {
-		// Pinned offline: the client guessed a top-of-stack slot; the server
+	it('replays offline stars in the order the user starred them', async () => {
+		// The server appends each new star, so the replay order is the list order.
+		const starredOffline = (id: number, star_order: number) => fakeCachedNote({
+			id, is_dirty: false, flags_dirty: true, starred: true, star_order, flags_toggled: { starred: true },
+		});
+		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([starredOffline(3, 6), starredOffline(9, 5)]);
+		vi.mocked(api.notes.get).mockImplementation(async (id) => fakeServerNote({ id, starred: false }));
+		vi.mocked(api.notes.toggleStar).mockImplementation(async (id) => fakeServerNote({ id, starred: true }));
+
+		await syncOfflineChanges('heartbeat', 1);
+
+		expect(vi.mocked(api.notes.toggleStar).mock.calls.map(([id]) => id)).toEqual([9, 3]);
+	});
+
+	it("keeps the server's authoritative star_order after an offline star syncs", async () => {
+		// Starred offline: the client guessed an end-of-list slot; the server
 		// assigns the real one. The cache must end up holding the server's.
 		const note = fakeCachedNote({
-			id: 5, is_dirty: false, flags_dirty: true, pinned: true, pin_order: -1,
-			flags_toggled: { pinned: true },
+			id: 5, is_dirty: false, flags_dirty: true, starred: true, star_order: 2,
+			flags_toggled: { starred: true },
 		});
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([note]);
 		vi.mocked(api.notes.get).mockResolvedValue(
-			fakeServerNote({ id: 5, pinned: false, pin_order: 0 })
+			fakeServerNote({ id: 5, star_order: 0 })
 		);
-		vi.mocked(api.notes.togglePin).mockResolvedValue(
-			fakeServerNote({ id: 5, pinned: true, pin_order: -7, updated_at: '2024-01-06T00:00:00Z' })
+		vi.mocked(api.notes.toggleStar).mockResolvedValue(
+			fakeServerNote({ id: 5, starred: true, star_order: 7, updated_at: '2024-01-06T00:00:00Z' })
 		);
 		vi.mocked(offlineDB.getNote).mockResolvedValue(note);
 
 		await syncOfflineChanges('online', 1);
 
-		expect(api.notes.togglePin).toHaveBeenCalledWith(5);
+		expect(api.notes.toggleStar).toHaveBeenCalledWith(5);
 		expect(offlineDB.upsertNote).toHaveBeenCalledWith(
 			fakeDB,
-			expect.objectContaining({ id: 5, pinned: true, pin_order: -7 })
+			expect.objectContaining({ id: 5, starred: true, star_order: 7 })
 		);
 	});
 
@@ -1024,34 +1033,34 @@ describe('syncOfflineChanges — lock safety and ordering', () => {
 	});
 });
 
-describe('syncOfflineChanges — pin_order carries through every cache rebuild', () => {
-	it("takes the server's pin_order when a new offline note is created", async () => {
-		const note = fakeCachedNote({ id: -1000, is_new: true, title: 'New', pinned: false });
+describe('syncOfflineChanges — star_order carries through every cache rebuild', () => {
+	it("takes the server's star_order when a new offline note is created", async () => {
+		const note = fakeCachedNote({ id: -1000, is_new: true, title: 'New' });
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([note]);
 		vi.mocked(api.notes.create).mockResolvedValue(
-			fakeServerNote({ id: 42, title: 'New', pinned: true, pin_order: -2 })
+			fakeServerNote({ id: 42, title: 'New', starred: true, star_order: 3 })
 		);
 
 		await syncOfflineChanges('online', 1);
 
 		expect(offlineDB.upsertNote).toHaveBeenCalledWith(
 			fakeDB,
-			expect.objectContaining({ id: 42, pinned: true, pin_order: -2 })
+			expect.objectContaining({ id: 42, starred: true, star_order: 3 })
 		);
 	});
 
-	it("takes the server's pin_order when a lock conflict preserves the local edit", async () => {
-		// Server changed under us and wins; its pin_order comes with it.
+	it("takes the server's star_order when a lock conflict preserves the local edit", async () => {
+		// Server changed under us and wins; its star_order comes with it.
 		const note = fakeCachedNote({
 			id: 5, is_dirty: true, title: 'Mine', body: 'Mine',
 			server_updated_at: '2024-01-01T00:00:00Z',
 			local_updated_at: '2024-01-02T00:00:00Z',
-			pin_order: -1,
+			star_order: 2,
 		});
 		vi.mocked(offlineDB.getDirtyNotes).mockResolvedValue([note]);
 		vi.mocked(api.notes.get).mockResolvedValue(
 			fakeServerNote({
-				id: 5, title: 'Theirs', body: 'Theirs', pinned: true, pin_order: -9,
+				id: 5, title: 'Theirs', body: 'Theirs', starred: true, star_order: 9,
 				updated_at: '2024-01-05T00:00:00Z',
 			})
 		);
@@ -1062,7 +1071,7 @@ describe('syncOfflineChanges — pin_order carries through every cache rebuild',
 
 		expect(offlineDB.upsertNote).toHaveBeenCalledWith(
 			fakeDB,
-			expect.objectContaining({ id: 5, pin_order: -9 })
+			expect.objectContaining({ id: 5, star_order: 9 })
 		);
 	});
 });
