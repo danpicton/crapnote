@@ -50,7 +50,7 @@ test.describe('Editor Markdown copy', () => {
     });
     await page.keyboard.press('Control+V');
 
-    const expected = '* First item\n\n* Second item\n\nUnderline me\n';
+    const expected = '- First item\n- Second item\n\nUnderline me\n';
     await expect(target).toHaveValue(expected);
 
     // The browser Copy action follows the same DOM copy event path as the
