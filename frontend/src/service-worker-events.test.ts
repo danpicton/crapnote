@@ -38,7 +38,7 @@ vi.mock('$lib/service-worker-strategies', async (importOriginal) => {
 	};
 });
 
-// `$service-worker` is aliased to a stub manifest in vitest.config.ts; the SW
+// `$app/manifest` is aliased to a stub in vitest.config.ts; the SW
 // module registers its listeners on import.
 await import('./service-worker');
 
@@ -81,6 +81,28 @@ beforeEach(() => {
 	vi.mocked(networkOnly).mockClear();
 	mockClientGet.mockReset().mockResolvedValue(undefined);
 	dispatchImageIdentity(null);
+});
+
+describe('service worker install listener', () => {
+	it('precaches every build file and static asset by absolute path', async () => {
+		const addAll = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal('caches', { open: vi.fn().mockResolvedValue({ addAll, put: vi.fn() }) });
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+		vi.stubGlobal('skipWaiting', vi.fn());
+		let installed: Promise<void> | undefined;
+
+		window.dispatchEvent(
+			Object.assign(new Event('install'), {
+				waitUntil: (promise: Promise<void>) => {
+					installed = promise;
+				},
+			}),
+		);
+		await installed;
+		vi.unstubAllGlobals();
+
+		expect(addAll).toHaveBeenCalledWith(['/_app/immutable/entry.js', '/manifest.json']);
+	});
 });
 
 describe('service worker fetch listener', () => {

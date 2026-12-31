@@ -34,28 +34,17 @@ vi.mock('$lib/components/Editor.svelte', async () => ({
 	},
 }));
 
-// Override the page store to supply a real note id in params. `routeState`
+// Override the page state to supply a real note id in params. `routeState`
 // is mutated in place (never reassigned) so a test can pick a different note
-// id before render while the store keeps handing out the same object.
+// id before render while the mock keeps handing out the same object.
 const routeState = vi.hoisted(() => ({ params: { id: '42' } }));
 
-vi.mock('$app/stores', async () => {
-	const { readable } = await import('svelte/store');
-	return {
-		page: readable({
-			params: routeState.params,
-			url: new URL('http://localhost/notes/42'),
-			route: { id: '/notes/[id]' },
-			status: 200,
-			error: null,
-			data: {},
-			form: undefined,
-			state: {},
-		}),
-		navigating: readable(null),
-		updated: readable(false),
-	};
-});
+vi.mock('$app/state', () => ({
+	page: {
+		params: routeState.params,
+		url: new URL('http://localhost/notes/42'),
+	},
+}));
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn(), onNavigate: vi.fn() }));
 

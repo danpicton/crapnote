@@ -43,7 +43,7 @@
 	}
 </script>
 
-<div class="pw-wrap" class:pw-wrap-invalid={invalid}>
+<div class={['pw-wrap', { 'pw-wrap-invalid': invalid }]}>
 	<input
 		{id}
 		{name}

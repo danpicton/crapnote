@@ -16,7 +16,7 @@ export interface SharePayload {
 /** Key used to hold a share across a login redirect. */
 export const PENDING_SHARE_KEY = 'crapnote.pendingShare';
 
-export function readSharePayload(params: URLSearchParams): SharePayload {
+export function readSharePayload(params: Pick<URLSearchParams, 'get'>): SharePayload {
 	return {
 		title: params.get('title'),
 		text: params.get('text'),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import config from '../svelte.config.js';
+import { csp } from '../csp.config';
 // ?raw hands the shell to the test as a string — no node:fs, which the
 // frontend's tsconfig has no types for.
 import shell from './app.html?raw';
@@ -11,17 +11,16 @@ import shell from './app.html?raw';
 // header because browsers ignore it in meta. Both are enforced at once and a
 // resource must satisfy each, so these tests guard the build-time half; the
 // header half is pinned in backend/internal/middleware/middleware_test.go.
-const csp = config.kit?.csp;
-const directives = (csp?.directives ?? {}) as unknown as Record<string, string[] | undefined>;
+const directives = csp.directives as unknown as Record<string, string[] | undefined>;
 
 /** Sources that cannot reach another origin at all. */
 const firstParty = new Set(['self', 'none', 'data:', 'blob:']);
 
-describe('CSP build-time policy (svelte.config.js)', () => {
+describe('CSP build-time policy (csp.config.ts)', () => {
 	it('computes hashes at build time rather than issuing a nonce', () => {
 		// A nonce would have to be minted per request and written into the HTML;
 		// the backend serves the embedded build verbatim and never rewrites it.
-		expect(csp?.mode).toBe('hash');
+		expect(csp.mode).toBe('hash');
 	});
 
 	it('does not grant script-src unsafe-inline', () => {

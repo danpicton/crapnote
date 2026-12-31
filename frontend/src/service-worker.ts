@@ -3,7 +3,7 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 
-// SvelteKit-managed service worker. Uses the $service-worker module to get
+// SvelteKit-managed service worker. Uses the $app/manifest module to get
 // the full build manifest (entry, chunks, route nodes, static files) so every
 // route works offline once the SW has installed — not just the home route.
 //
@@ -12,10 +12,11 @@
 //
 // This module owns the SW lifecycle (install/activate) and wires the fetch
 // event to the strategies in $lib/service-worker-strategies, which live in
-// their own module so they can be unit-tested without the `$service-worker`
-// build manifest — see service-worker-strategies.ts for the strategy summary.
+// their own module so they can be unit-tested without the build
+// manifest — see service-worker-strategies.ts for the strategy summary.
 
-import { build, files, version, prerendered } from '$service-worker';
+import { version } from '$app/env';
+import { immutable, assets, prerendered } from '$app/manifest';
 import {
 	selectStrategy,
 	navigationCacheFirst,
@@ -117,10 +118,10 @@ async function clientImageCacheOwner(clientId: string): Promise<number | null> {
 
 // Assets that come bundled with the build — safe to cache aggressively.
 const PRECACHE = [
-	...build,         // hashed JS/CSS chunks under /_app/immutable/
-	...files,         // anything in /static (manifest.json, favicon, etc.)
+	...immutable,     // hashed JS/CSS chunks under /_app/immutable/
+	...assets,        // anything in /static (manifest.json, favicon, etc.)
 	...prerendered,   // any prerendered HTML routes (none today, but future-safe)
-];
+].map(({ path }) => `/${path}`); // manifest paths have no leading slash
 
 // ─── Install: precache the build manifest + the app shell ────────────────────
 sw.addEventListener('install', (event) => {

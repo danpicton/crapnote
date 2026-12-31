@@ -406,14 +406,12 @@
 		node.addEventListener('pointermove', onSidebarResizeMove);
 		node.addEventListener('pointerup', onSidebarResizeEnd);
 		node.addEventListener('pointercancel', onSidebarResizeEnd);
-		return {
-			destroy() {
-				node.removeEventListener('keydown', onSidebarResizeKeydown);
-				node.removeEventListener('pointerdown', onSidebarResizeStart);
-				node.removeEventListener('pointermove', onSidebarResizeMove);
-				node.removeEventListener('pointerup', onSidebarResizeEnd);
-				node.removeEventListener('pointercancel', onSidebarResizeEnd);
-			},
+		return () => {
+			node.removeEventListener('keydown', onSidebarResizeKeydown);
+			node.removeEventListener('pointerdown', onSidebarResizeStart);
+			node.removeEventListener('pointermove', onSidebarResizeMove);
+			node.removeEventListener('pointerup', onSidebarResizeEnd);
+			node.removeEventListener('pointercancel', onSidebarResizeEnd);
 		};
 	}
 
@@ -1564,7 +1562,7 @@
 
 	async function handleLogout() {
 		await auth.logout();
-		goto('/login', { replaceState: true });
+		goto('/login', { replace: true });
 	}
 
 	async function handleSearch() {
@@ -1692,18 +1690,15 @@
 			</div>
 			<div class="mob-tabs" role="group" aria-label="Filter notes">
 				<button
-					class="mob-tab"
-					class:mob-tab-active={!starredOnly && !showTagsPanel}
+					class={['mob-tab', { 'mob-tab-active': !starredOnly && !showTagsPanel }]}
 					onclick={() => { applyFilter(activeTagId !== null ? null : null, false); showTagsPanel = false; }}
 				>ALL</button>
 				<button
-					class="mob-tab"
-					class:mob-tab-active={starredOnly}
+					class={['mob-tab', { 'mob-tab-active': starredOnly }]}
 					onclick={() => { toggleStarFilter(); showTagsPanel = false; }}
 				>STARRED</button>
 				<button
-					class="mob-tab"
-					class:mob-tab-active={showTagsPanel}
+					class={['mob-tab', { 'mob-tab-active': showTagsPanel }]}
 					onclick={toggleTagsTab}
 				>TAGS</button>
 			</div>
@@ -1726,28 +1721,25 @@
 		<!-- Desktop pane switcher -->
 		<div class="pane-switcher" role="group" aria-label="Filter notes">
 			<button
-				class="pane-tab"
-				class:pane-tab-active={!starredOnly && !showTagsPanel}
+				class={['pane-tab', { 'pane-tab-active': !starredOnly && !showTagsPanel }]}
 				onclick={() => { applyFilter(starredOnly ? activeTagId : null, false); showTagsPanel = false; }}
 			>{tagsTabActive && !showTagsPanel ? 'Filtered' : 'All'}</button>
 			<button
-				class="pane-tab"
-				class:pane-tab-active={starredOnly}
+				class={['pane-tab', { 'pane-tab-active': starredOnly }]}
 				onclick={() => { toggleStarFilter(); showTagsPanel = false; }}
 			>Starred</button>
 			{#if visibleTags.length > 0}
 				<button
-					class="pane-tab"
-					class:pane-tab-active={showTagsPanel}
+					class={['pane-tab', { 'pane-tab-active': showTagsPanel }]}
 					onclick={toggleTagsTab}
 				>Tags</button>
 			{/if}
 		</div>
 
 		{#if tagsTabActive && !showTagsPanel}
-			{@const activeTag = allTags.find(t => t.id === activeTagId)}
+			{const activeTag = $derived(allTags.find(t => t.id === activeTagId))}
 			{#if activeTag}
-				{@const c = tagColor(activeTag)}
+				{const c = $derived(tagColor(activeTag))}
 				<div class="filter-capsule-row">
 					<span class="filter-capsule">
 						<span class="filter-capsule-dot" style="background:{c.text}"></span>
@@ -1763,10 +1755,9 @@
 			<div class="tag-panel" role="group" aria-label="Tag filters">
 				<p class="tag-panel-header">Filter by tag</p>
 				{#each visibleTags as tag (tag.id)}
-					{@const c = tagColor(tag)}
+					{const c = $derived(tagColor(tag))}
 					<button
-						class="tag-panel-item"
-						class:tag-panel-active={activeTagId === tag.id}
+						class={['tag-panel-item', { 'tag-panel-active': activeTagId === tag.id }]}
 						onclick={() => { applyFilter(tag.id, false); showTagsPanel = false; }}
 					>
 						<span class="tag-dot" style="background:{c.text}"></span>
@@ -1795,24 +1786,24 @@
 
 		<ul
 			bind:this={noteListEl}
-			class="note-list"
+			class={['note-list', { 'note-list-filtered': tagsTabActive }]}
 			role="list"
-			class:note-list-filtered={tagsTabActive}
 			tabindex="-1"
 			ontouchstart={onListTouchStart}
 			ontouchmove={onListTouchMove}
 			ontouchend={onListTouchEnd}
 		>
 			{#each notes as note (note.id)}
-				{@const preview = notePreviewSegments(note.body)}
+				{const preview = $derived(notePreviewSegments(note.body))}
 				<li
-					class="note-item"
-					class:selected={note.id === selectedId}
-					class:pinned={note.pinned}
-					class:pin-draggable={note.pinned && pinDragEnabled}
-					class:pin-dragging={pinDragId === note.id}
-					class:pin-drop-before={pinDropTarget?.id === note.id && pinDropTarget.edge === 'before'}
-					class:pin-drop-after={pinDropTarget?.id === note.id && pinDropTarget.edge === 'after'}
+					class={['note-item', {
+						selected: note.id === selectedId,
+						pinned: note.pinned,
+						'pin-draggable': note.pinned && pinDragEnabled,
+						'pin-dragging': pinDragId === note.id,
+						'pin-drop-before': pinDropTarget?.id === note.id && pinDropTarget.edge === 'before',
+						'pin-drop-after': pinDropTarget?.id === note.id && pinDropTarget.edge === 'after',
+					}]}
 					data-note-id={note.id}
 					style="--swipe-x: {swipeX[note.id] ?? 0}px"
 				>
@@ -1834,7 +1825,7 @@
 					{/if}
 
 					<!-- Mobile swipe action panels -->
-					<div class="mob-swipe-left" class:mob-swipe-visible={(swipeX[note.id] ?? 0) > 4}>
+					<div class={['mob-swipe-left', { 'mob-swipe-visible': (swipeX[note.id] ?? 0) > 4 }]}>
 						<button
 							class="mob-swipe-btn mob-swipe-pin"
 							onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void togglePin(note.id); }}
@@ -1861,7 +1852,7 @@
 						</button>
 					</div>
 					{#if canArchiveOrDelete(note)}
-						<div class="mob-swipe-right" class:mob-swipe-visible={(swipeX[note.id] ?? 0) < -4}>
+						<div class={['mob-swipe-right', { 'mob-swipe-visible': (swipeX[note.id] ?? 0) < -4 }]}>
 							<button
 								class="mob-swipe-btn mob-swipe-archive"
 								onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void archiveNote(note.id); }}
@@ -1898,7 +1889,7 @@
 							onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && void selectNote(note.id)}
 						>
 							<div class="note-row-top">
-								<span class="note-title" class:untitled={!note.title}>{note.title || 'Untitled'}</span>
+								<span class={['note-title', { untitled: !note.title }]}>{note.title || 'Untitled'}</span>
 								<span class="note-meta-icons">
 									{#if note.pinned}
 										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void togglePin(note.id); }} title="Unpin" aria-label="Unpin"><Pin size={11} /></button>
@@ -1916,7 +1907,7 @@
 							</div>
 							<!-- Desktop: just date. Mobile: preview + date -->
 							{#if preview.length}
-								<span class="note-preview">{#each preview as seg}{#if seg.link}<span class="preview-link" class:preview-bold={seg.bold}>{seg.text}</span>{:else if seg.bold}<span class="preview-bold">{seg.text}</span>{:else}{seg.text}{/if}{/each}</span>
+								<span class="note-preview">{#each preview as seg}{#if seg.link}<span class={['preview-link', { 'preview-bold': seg.bold }]}>{seg.text}</span>{:else if seg.bold}<span class="preview-bold">{seg.text}</span>{:else}{seg.text}{/if}{/each}</span>
 							{/if}
 							<span class="note-date">
 								{new Date(note.created_at ?? note.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {new Date(note.created_at ?? note.updated_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
@@ -1956,10 +1947,11 @@
 
 		<!-- Mobile sync status row (above tab bar, note list only) -->
 		<button
-			class="mob-sync-row"
-			class:mob-sync-synced={mobileSyncState === 'synced'}
-			class:mob-sync-offline={mobileSyncState === 'offline' || mobileSyncState === 'offline-pending'}
-			class:mob-sync-pending={mobileSyncState === 'pending' || mobileSyncState === 'offline-pending'}
+			class={['mob-sync-row', {
+				'mob-sync-synced': mobileSyncState === 'synced',
+				'mob-sync-offline': mobileSyncState === 'offline' || mobileSyncState === 'offline-pending',
+				'mob-sync-pending': mobileSyncState === 'pending' || mobileSyncState === 'offline-pending',
+			}]}
 			onclick={manualSync}
 			aria-label="Sync status — tap to sync"
 			disabled={mobileSyncState === 'syncing' || !isOnline}
@@ -1994,9 +1986,10 @@
 			<div class="bottom-actions">
 				<button
 					type="button"
-					class="bottom-btn"
-					class:sync-unsynced={syncStatus === 'unsynced' || syncStatus === 'unknown'}
-					class:sync-syncing={syncStatus === 'syncing'}
+					class={['bottom-btn', {
+						'sync-unsynced': syncStatus === 'unsynced' || syncStatus === 'unknown',
+						'sync-syncing': syncStatus === 'syncing',
+					}]}
 					title={syncTooltip}
 					aria-label={syncTooltip}
 					disabled={syncStatus === 'syncing' || !isOnline}
@@ -2016,8 +2009,7 @@
 		     the keyboard-operable separator pattern defined by ARIA. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
-			class="sidebar-resizer"
-			class:sidebar-resizing={sidebarResizePointer !== null}
+			class={['sidebar-resizer', { 'sidebar-resizing': sidebarResizePointer !== null }]}
 			style:left={`${sidebarWidth - 4}px`}
 			role="separator"
 			aria-label="Resize sidebar"
@@ -2026,7 +2018,7 @@
 			aria-valuemax={sidebarMaxWidth}
 			aria-valuenow={sidebarWidth}
 			tabindex="0"
-			use:sidebarResize
+			{@attach sidebarResize}
 		></div>
 	{/if}
 	{/if}
@@ -2055,38 +2047,38 @@
 				>
 						<!-- Headings expanding group -->
 						<div class="tb-heading-wrap">
-							<button class="tb-btn tb-h-toggle" class:tb-btn-active={activeFormats.heading !== null} onclick={() => (showHeadingsMenu = !showHeadingsMenu)} title="Headings" aria-label="Headings" aria-expanded={showHeadingsMenu} aria-pressed={activeFormats.heading !== null}>H{activeFormats.heading ?? ''}</button>
+							<button class={['tb-btn tb-h-toggle', { 'tb-btn-active': activeFormats.heading !== null }]} onclick={() => (showHeadingsMenu = !showHeadingsMenu)} title="Headings" aria-label="Headings" aria-expanded={showHeadingsMenu} aria-pressed={activeFormats.heading !== null}>H{activeFormats.heading ?? ''}</button>
 							{#if showHeadingsMenu}
 								<div class="heading-menu-backdrop" onclick={() => (showHeadingsMenu = false)} role="presentation"></div>
 								<div class="heading-menu">
-									<button class="tb-btn tb-h-btn" class:tb-btn-active={activeFormats.heading === 1} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 1); showHeadingsMenu = false; }} title="Heading 1" aria-pressed={activeFormats.heading === 1}>H1</button>
-									<button class="tb-btn tb-h-btn" class:tb-btn-active={activeFormats.heading === 2} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 2); showHeadingsMenu = false; }} title="Heading 2" aria-pressed={activeFormats.heading === 2}>H2</button>
-									<button class="tb-btn tb-h-btn" class:tb-btn-active={activeFormats.heading === 3} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 3); showHeadingsMenu = false; }} title="Heading 3" aria-pressed={activeFormats.heading === 3}>H3</button>
+									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 1 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 1); showHeadingsMenu = false; }} title="Heading 1" aria-pressed={activeFormats.heading === 1}>H1</button>
+									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 2 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 2); showHeadingsMenu = false; }} title="Heading 2" aria-pressed={activeFormats.heading === 2}>H2</button>
+									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 3 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 3); showHeadingsMenu = false; }} title="Heading 3" aria-pressed={activeFormats.heading === 3}>H3</button>
 								</div>
 							{/if}
 						</div>
 						<span class="tb-sep"></span>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.strong} onclick={() => cmd(toggleStrongCommand.key)} title="Bold" aria-pressed={activeFormats.strong}><Bold size={16} /></button>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.emphasis} onclick={() => cmd(toggleEmphasisCommand.key)} title="Italic" aria-pressed={activeFormats.emphasis}><Italic size={16} /></button>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.underline} onclick={() => cmd(toggleUnderlineCommand.key)} title="Underline" aria-pressed={activeFormats.underline}><Underline size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.strong }]} onclick={() => cmd(toggleStrongCommand.key)} title="Bold" aria-pressed={activeFormats.strong}><Bold size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.emphasis }]} onclick={() => cmd(toggleEmphasisCommand.key)} title="Italic" aria-pressed={activeFormats.emphasis}><Italic size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.underline }]} onclick={() => cmd(toggleUnderlineCommand.key)} title="Underline" aria-pressed={activeFormats.underline}><Underline size={16} /></button>
 						<div class="link-btn-wrap">
-							<button class="tb-btn" class:tb-btn-active={activeFormats.link} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
+							<button class={['tb-btn', { 'tb-btn-active': activeFormats.link }]} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
 							{#if showLinkDialog}
 								<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
 								<div class="link-dialog" role="dialog" aria-label="Insert link">
-									<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} use:focusInput />
+									<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
 									<button class="link-dialog-btn" onclick={applyLink}>Apply</button>
 								</div>
 							{/if}
 						</div>
 						<span class="tb-sep"></span>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.blockquote} onclick={() => cmd(wrapInBlockquoteCommand.key)} title="Quote" aria-pressed={activeFormats.blockquote}><Quote size={16} /></button>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.inlineCode} onclick={() => cmd(toggleInlineCodeCommand.key)} title="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.blockquote }]} onclick={() => cmd(wrapInBlockquoteCommand.key)} title="Quote" aria-pressed={activeFormats.blockquote}><Quote size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.inlineCode }]} onclick={() => cmd(toggleInlineCodeCommand.key)} title="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={16} /></button>
 						<button class="tb-btn" onclick={() => cmd(createCodeBlockCommand.key)} title="Code block"><FileCode2 size={16} /></button>
 						<span class="tb-sep"></span>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.bulletList} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} title="Bullet list" aria-pressed={activeFormats.bulletList}><List size={16} /></button>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.orderedList} onclick={() => cmd(wrapInOrderedListCommand.key)} title="Numbered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={16} /></button>
-						<button class="tb-btn" class:tb-btn-active={activeFormats.taskList} onclick={() => cmd(wrapInTaskListCommand.key)} title="Task list" aria-pressed={activeFormats.taskList}><ListTodo size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.bulletList }]} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} title="Bullet list" aria-pressed={activeFormats.bulletList}><List size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.orderedList }]} onclick={() => cmd(wrapInOrderedListCommand.key)} title="Numbered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={16} /></button>
+						<button class={['tb-btn', { 'tb-btn-active': activeFormats.taskList }]} onclick={() => cmd(wrapInTaskListCommand.key)} title="Task list" aria-pressed={activeFormats.taskList}><ListTodo size={16} /></button>
 						<button class="tb-btn" onclick={() => cmd(insertHrCommand.key)} title="Horizontal rule"><Minus size={16} /></button>
 						<span class="tb-sep"></span>
 						<button class="tb-btn" onclick={() => cmd(undoCommand.key)} title="Undo"><Undo2 size={16} /></button>
@@ -2095,8 +2087,8 @@
 						<button class="tb-btn" onclick={() => cmd(insertImageCommand.key)} title="Insert image"><Image size={16} /></button>
 						<span class="tb-spacer"></span>
 						<NoteBodyTextSizeSelect />
-						<button class="tb-btn tb-star" class:tb-star-on={selectedNote.starred} onclick={() => toggleStar(selectedNote.id)} title={selectedNote.starred ? 'Unstar' : 'Star'}><Star size={16} /></button>
-						<button class="tb-btn tb-lock" class:tb-lock-on={selectedNote.locked} onclick={() => toggleLock(selectedNote.id)} title={selectedNote.locked ? 'Unlock note' : 'Lock note'} aria-pressed={selectedNote.locked}>
+						<button class={['tb-btn tb-star', { 'tb-star-on': selectedNote.starred }]} onclick={() => toggleStar(selectedNote.id)} title={selectedNote.starred ? 'Unstar' : 'Star'}><Star size={16} /></button>
+						<button class={['tb-btn tb-lock', { 'tb-lock-on': selectedNote.locked }]} onclick={() => toggleLock(selectedNote.id)} title={selectedNote.locked ? 'Unlock note' : 'Lock note'} aria-pressed={selectedNote.locked}>
 							{#if selectedNote.locked}<Lock size={16} />{:else}<LockOpen size={16} />{/if}
 						</button>
 						<div class="note-menu-wrap">
@@ -2160,7 +2152,7 @@
 				<span class="status-tags">
 					<span class="status-tags-label">Tags</span>
 					{#each noteTags as tag (tag.id)}
-						{@const c = tagColor(tag)}
+						{const c = $derived(tagColor(tag))}
 						<button class="note-tag-chip" onclick={() => { const newId = activeTagId === tag.id ? null : tag.id; applyFilter(newId, starredOnly); if (newId !== null) showTagsPanel = true; }} title="Filter by {tag.name}">
 							<span class="status-tag-dot" style="background:{c.text}"></span>
 							<span class="status-tag-word">{tag.name}</span>
@@ -2173,7 +2165,7 @@
 							<div class="tag-popover">
 								<p class="popover-label">Tags</p>
 								{#each visibleTags as tag (tag.id)}
-									{@const c = tagColor(tag)}
+									{const c = $derived(tagColor(tag))}
 									<label class="popover-item">
 										<input type="checkbox" checked={!!noteTags.find(t => t.id === tag.id)} onchange={() => toggleTag(tag)} />
 										<span class="popover-tag-dot" style="background:{c.text}"></span>

@@ -211,12 +211,18 @@
 			</thead>
 			<tbody>
 				{#each tokens as t (t.id)}
-					{@const st = tokenStatus(t)}
-					<tr class:row-muted={st !== 'active'}>
+					{const st = $derived(tokenStatus(t))}
+					<tr class={{ 'row-muted': st !== 'active' }}>
 						<td class="col-name">{t.name}</td>
 						<td class="col-prefix"><code>{t.prefix}…</code></td>
-						<td class="col-scope"><span class="dot-cell"><span class="dot" class:dot-accent={t.scope === 'read_write'} class:dot-muted={t.scope === 'read'}></span>{t.scope === 'read_write' ? 'Read + write' : 'Read only'}</span></td>
-						<td class="col-status"><span class="dot-cell"><span class="dot" class:dot-green={st === 'active'} class:dot-muted={st !== 'active'}></span>{st === 'active' ? 'Active' : st === 'revoked' ? 'Revoked' : 'Expired'}</span></td>
+						<td class="col-scope"><span class="dot-cell"><span class={['dot', {
+							'dot-accent': t.scope === 'read_write',
+							'dot-muted': t.scope === 'read',
+						}]}></span>{t.scope === 'read_write' ? 'Read + write' : 'Read only'}</span></td>
+						<td class="col-status"><span class="dot-cell"><span class={['dot', {
+							'dot-green': st === 'active',
+							'dot-muted': st !== 'active',
+						}]}></span>{st === 'active' ? 'Active' : st === 'revoked' ? 'Revoked' : 'Expired'}</span></td>
 						<td class="col-used">{relativeTime(t.last_used_at)}</td>
 						<td class="col-expires">{fmtExpires(t)}</td>
 						<td class="col-action">

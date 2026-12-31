@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { ChevronLeft, ArchiveRestore, Trash2 } from 'lucide-svelte';
 	import { api, type Note } from '$lib/api';
 	import { canArchiveOrDelete, isLockRejection, LOCKED_ACTION_MESSAGE } from '$lib/noteActions';
 	import Editor from '$lib/components/Editor.svelte';
 
-	const noteId = $derived(Number($page.params.id));
+	const noteId = $derived(Number(page.params.id));
 	let note = $state<Note | null>(null);
 	let loading = $state(true);
 	let actionError = $state<string | null>(null);

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto, preloadCode } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { theme } from '$lib/stores/theme.svelte';
 	import { noteBodyTextSize } from '$lib/stores/noteBodyTextSize.svelte';
@@ -21,18 +21,21 @@
 	// in the browser's module registry, so clicks keep working the moment
 	// the network drops — even before the service worker controls the page
 	// (first-ever visit, or the install window after a deploy).
+	//
+	// These are route IDs, not paths: preloadCode silently ignores an ID that
+	// matches no route. `as const` lets the type checker reject a wrong one.
 	const ALL_ROUTES = [
 		'/',
-		'/notes/*',
+		'/notes/[id]',
 		'/archive',
-		'/archive/*',
+		'/archive/[id]',
 		'/settings',
 		'/trash',
 		'/login',
 		'/share',
 		'/admin',
-		'/setup/*',
-	];
+		'/setup/[token]',
+	] as const;
 
 	/**
 	 * Fire-and-forget pre-import of all route code. Individual failures are
@@ -56,13 +59,13 @@
 		void theme.init();
 		noteBodyTextSize.init();
 		await auth.init();
-		const currentPath = $page.url.pathname;
+		const currentPath = page.url.pathname;
 		if (!auth.user && !isPublicPath(currentPath)) {
 			// Replace the current history entry so "back" doesn't return to the
 			// protected page after being redirected to login.
-			goto('/login', { replaceState: true });
+			goto('/login', { replace: true });
 		} else if (auth.user && currentPath === '/login') {
-			goto('/', { replaceState: true });
+			goto('/', { replace: true });
 		}
 	});
 </script>
@@ -84,7 +87,7 @@
 	Public routes are never withheld — they render nothing cached, and putting
 	a spinner in front of /login would block the only way back in.
 -->
-{#if isPublicPath($page.url.pathname)}
+{#if isPublicPath(page.url.pathname)}
 	{@render children()}
 {:else if auth.loading}
 	<div class="app-loading" data-testid="app-loading" aria-busy="true" aria-live="polite">
