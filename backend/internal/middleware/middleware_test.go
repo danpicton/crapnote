@@ -213,7 +213,7 @@ func sortedSources(in []string) []string {
 // wantCSPDirectives is the policy the server is expected to send, directive by
 // directive and source by source. The header owns exactly one directive:
 // frame-ancestors, which browsers ignore in a <meta> tag and which therefore
-// cannot live in the build-time half of the policy (frontend/svelte.config.js).
+// cannot live in the build-time half of the policy (frontend/csp.config.ts).
 // Everything else — default-src, script-src and the rest — is emitted into
 // index.html by SvelteKit, because only the build knows the SHA-256 of the
 // inline bootstrap it generates. docs/csp.md records the whole split.
@@ -253,7 +253,7 @@ func TestSecurityHeaders_CSPLeavesResourceDirectivesToTheBuiltPolicy(t *testing.
 	// intersects with the built policy, and since this header can never carry
 	// the per-build hash of SvelteKit's inline bootstrap, script-src or a
 	// default-src standing in for it would block the bootstrap and leave the
-	// SPA silently unbootable. Widen or tighten frontend/svelte.config.js
+	// SPA silently unbootable. Widen or tighten frontend/csp.config.ts
 	// instead; see docs/csp.md.
 	got := parseCSP(t, csp(t, "/"))
 	for _, directive := range []string{

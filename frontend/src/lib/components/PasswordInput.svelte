@@ -9,6 +9,7 @@
 
 	interface Props {
 		id: string;
+		name?: string;
 		value: string;
 		autocomplete?: Autocomplete;
 		placeholder?: string;
@@ -21,6 +22,7 @@
 
 	let {
 		id,
+		name,
 		value = $bindable(''),
 		autocomplete,
 		placeholder,
@@ -41,9 +43,10 @@
 	}
 </script>
 
-<div class="pw-wrap" class:pw-wrap-invalid={invalid}>
+<div class={['pw-wrap', { 'pw-wrap-invalid': invalid }]}>
 	<input
 		{id}
+		{name}
 		type={visible ? 'text' : 'password'}
 		value={value}
 		autocomplete={autocomplete ?? 'current-password'}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { auth } from '$lib/stores/auth.svelte';
 	import {
@@ -20,7 +20,7 @@
 	let message = $state('Saving shared content…');
 
 	onMount(async () => {
-		const params = $page.url.searchParams;
+		const params = page.url.searchParams;
 		// `restore=1` means we bounced through the login page and the payload is
 		// waiting in session storage rather than the URL.
 		const payload: SharePayload =
@@ -29,7 +29,7 @@
 				: readSharePayload(params);
 
 		if (!hasShareContent(payload)) {
-			await goto('/', { replaceState: true });
+			await goto('/', { replace: true });
 			return;
 		}
 
@@ -37,14 +37,14 @@
 		if (!auth.user) {
 			// Hold the share so signing in doesn't discard what was shared.
 			stashShare(payload);
-			await goto('/login', { replaceState: true });
+			await goto('/login', { replace: true });
 			return;
 		}
 
 		const { title, body } = buildSharedNote(payload);
 		try {
 			const note = await api.notes.create(title, body);
-			await goto(`/notes/${note.id}`, { replaceState: true });
+			await goto(`/notes/${note.id}`, { replace: true });
 		} catch {
 			// Keep the payload so the retry button has something to work with.
 			stashShare(payload);
@@ -56,7 +56,7 @@
 	function retry() {
 		status = 'working';
 		message = 'Saving shared content…';
-		void goto('/share?restore=1', { replaceState: true }).then(() => location.reload());
+		void goto('/share?restore=1', { replace: true }).then(() => location.reload());
 	}
 </script>
 

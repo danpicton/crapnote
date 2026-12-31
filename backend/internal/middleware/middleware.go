@@ -92,7 +92,7 @@ func MetricsHandler() http.Handler {
 // cannot express.
 //
 // The other half is emitted by the frontend build. SvelteKit's kit.csp in
-// frontend/svelte.config.js runs in mode:"hash", computing the SHA-256 of the
+// frontend/csp.config.ts runs in mode:"hash", computing the SHA-256 of the
 // inline bootstrap it generates and writing the resulting policy into
 // index.html as <meta http-equiv="content-security-policy"> — adapter-static
 // produces files, not a server, so meta is its only channel. That is what lets

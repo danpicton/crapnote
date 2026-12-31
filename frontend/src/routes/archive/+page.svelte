@@ -201,7 +201,7 @@
 		{:else}
 			<ul class="note-list" role="list">
 				{#each notes as note (note.id)}
-					{@const preview = notePreviewSegments(note.body)}
+					{const preview = $derived(notePreviewSegments(note.body))}
 					<li class="note-item">
 						<div
 							class="swipe-row"
@@ -223,7 +223,7 @@
 										<span class="note-title">{note.title || 'Untitled'}</span>
 									</div>
 									{#if preview.length}
-										<span class="note-preview">{#each preview as seg}{#if seg.link}<span class="preview-link" class:preview-bold={seg.bold}>{seg.text}</span>{:else if seg.bold}<span class="preview-bold">{seg.text}</span>{:else}{seg.text}{/if}{/each}</span>
+										<span class="note-preview">{#each preview as seg}{#if seg.link}<span class={['preview-link', { 'preview-bold': seg.bold }]}>{seg.text}</span>{:else if seg.bold}<span class="preview-bold">{seg.text}</span>{:else}{seg.text}{/if}{/each}</span>
 									{/if}
 									<span class="note-date">
 										{new Date(note.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {new Date(note.updated_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}

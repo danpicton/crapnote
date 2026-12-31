@@ -13,16 +13,13 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 // The share sheet lands here with the shared fields in the query string; each
 // test rewrites this before rendering.
 let shareUrl = new URL('http://localhost/share');
-vi.mock('$app/stores', async () => {
-	const { readable } = await import('svelte/store');
-	return {
-		page: {
-			subscribe: (run: (v: unknown) => void) =>
-				readable({ url: shareUrl, params: {}, route: { id: '/share' }, data: {} }).subscribe(run),
+vi.mock('$app/state', () => ({
+	page: {
+		get url() {
+			return shareUrl;
 		},
-		navigating: readable(null),
-	};
-});
+	},
+}));
 
 const authState = { user: null as { id: number } | null };
 vi.mock('$lib/stores/auth.svelte', () => ({
@@ -68,7 +65,7 @@ describe('/share', () => {
 		await waitFor(() =>
 			expect(api.notes.create).toHaveBeenCalledWith('Post', 'A quote\n\nhttps://example.com')
 		);
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/notes/7', { replaceState: true }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/notes/7', { replace: true }));
 	});
 
 	it('sends an empty title through so the server applies its default', async () => {
@@ -82,7 +79,7 @@ describe('/share', () => {
 	it('goes home without creating anything when the share is empty', async () => {
 		render(SharePage);
 
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 		expect(api.notes.create).not.toHaveBeenCalled();
 	});
 
@@ -92,7 +89,7 @@ describe('/share', () => {
 
 		render(SharePage);
 
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replaceState: true }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(api.notes.create).not.toHaveBeenCalled();
 		expect(JSON.parse(sessionStorage.getItem(PENDING_SHARE_KEY)!)).toMatchObject({
 			text: 'keep me',

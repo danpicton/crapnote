@@ -5,7 +5,7 @@ A full-stack progressive web app (PWA) notes application.
 | Layer | Technology |
 |---|---|
 | Frontend | Svelte 5 (SvelteKit), Vitest |
-| Backend | Go 1.24, `net/http` stdlib router |
+| Backend | Go 1.27, `net/http` stdlib router |
 | Database | SQLite with FTS5 |
 | Deployment | Single Docker container; Go binary with Svelte output embedded via `go:embed` |
 
@@ -27,8 +27,7 @@ A full-stack progressive web app (PWA) notes application.
 │   │   ├── export/
 │   │   └── search/
 │   ├── static/              # go:embed target — populated from frontend build
-│   ├── go.mod
-│   └── Makefile
+│   └── go.mod
 ├── frontend/                # SvelteKit app
 ├── cli/                     # crapnote CLI (Go) — mirrors the API surface
 ├── e2e/                     # Playwright end-to-end tests
@@ -36,6 +35,8 @@ A full-stack progressive web app (PWA) notes application.
 ├── deploy/
 │   ├── docker-compose.yml
 │   └── k8s/                 # Kubernetes manifests (Traefik IngressRoute)
+├── scripts/                 # release script used by `make release`
+├── Makefile                 # all build/test/release commands — run `make` to list them
 └── Dockerfile               # multi-stage: node → go (CGO) → distroless/cc
 ```
 
@@ -43,7 +44,7 @@ A full-stack progressive web app (PWA) notes application.
 
 ## Prerequisites
 
-- Go 1.24 (`go version`)
+- Go 1.27 (`go version`)
 - gcc / build-essential (required for `mattn/go-sqlite3` CGO)
 - Node 18+ / npm
 - SQLite development headers (`libsqlite3-dev`) — only needed if building from scratch; the bundled amalgamation is used at link time
@@ -53,17 +54,17 @@ A full-stack progressive web app (PWA) notes application.
 ## Running the backend
 
 ```bash
-cd backend
+# From the repo root. Plain `make` lists every target.
 
-# Run (dev)
-make run
-# or: GOTOOLCHAIN=local CGO_ENABLED=1 go run -tags sqlite_fts5 ./cmd/server
+# Run (dev, without rebuilding the frontend)
+make run-backend
+# or: cd backend && GOTOOLCHAIN=local CGO_ENABLED=1 go run -tags sqlite_fts5 ./cmd/server
 
 # Build binary
-make build          # outputs ./server
+make build-backend  # outputs backend/server
 
 # Run all tests
-make test           # GOTOOLCHAIN=local go test -tags sqlite_fts5 ./...
+make test-backend   # GOTOOLCHAIN=local CGO_ENABLED=1 go test -tags sqlite_fts5 -race ./...
 ```
 
 ### Critical build constraints
@@ -71,10 +72,10 @@ make test           # GOTOOLCHAIN=local go test -tags sqlite_fts5 ./...
 | Constraint | Why |
 |---|---|
 | `-tags sqlite_fts5` | Enables FTS5 full-text search in the bundled SQLite. Without it migrations fail at the `notes_fts` virtual table step. |
-| `GOTOOLCHAIN=local` | `golang.org/x/crypto` is pinned at v0.36.0 (the latest version compatible with Go 1.24). Without this flag `go mod tidy` tries to upgrade to a version that requires Go 1.25+ and then attempts to download a new toolchain. |
+| `GOTOOLCHAIN=local` | Uses the installed Go rather than silently downloading another toolchain. Install the version named in `backend/go.mod` or newer. |
 | `CGO_ENABLED=1` | `mattn/go-sqlite3` is CGO-based. Pure-Go alternatives (`modernc.org/sqlite`) were unavailable in the build environment. |
 
-The `Makefile` sets all three automatically. **Always use `make test` / `make build`** rather than bare `go` commands.
+The `Makefile` sets all three automatically. **Always use `make test-backend` / `make build-backend`** rather than bare `go` commands.
 
 ---
 
@@ -332,7 +333,7 @@ See `docs/mcp.md` for the tool surface and how API/CLI/MCP are kept aligned
 via the registry in `backend/internal/apispec` and `docs/api-contract.json`.
 
 Because the CLI lives in a Go submodule (`cli/`), its releases are tagged
-`cli/vX.Y.Z` — mirrored automatically from each root `vX.Y.Z` tag by CI.
+`cli/vX.Y.Z` — `make release` pushes one alongside each root `vX.Y.Z` tag.
 `go install` maps the module's versions to those prefixed tags, so `@latest`
 and pinned installs like `@v1.1.1` resolve to real releases. If
 `crapnote version` prints a `v0.0.0-<date>-<commit>` pseudo-version, the
@@ -400,6 +401,29 @@ set — compose fails closed rather than shipping default credentials:
 ```bash
 cd deploy && ADMIN_PASSWORD='...' GRAFANA_PASSWORD='...' docker compose up
 ```
+
+### Image releases and updates
+
+Pushing a `vX.Y.Z` tag publishes `ghcr.io/danpicton/crapnote:X.Y.Z` (plus
+`vX.Y.Z` and `latest`). Deploy the `X.Y.Z` tag: the release workflow refuses to
+publish a version twice, so it never changes. Other tag formats are rejected.
+
+Cut a release from an up-to-date `main` (needs an authenticated `gh`):
+
+```bash
+make release BUMP=patch       # or minor / major; lower parts reset to 0
+make release VERSION=3.0.0    # or name the version
+```
+
+It shows the new version and asks before pushing. It refuses if CI hasn't passed
+for the commit, because pushing a tag doesn't run the tests.
+
+- **Dependabot** opens weekly PRs for Go, npm, Docker and GitHub Actions
+  updates. Base images are pinned by digest, so rebuilds get a PR too.
+- **Trivy** (`.github/workflows/image-scan.yml`) scans the image built from each
+  PR, and the published `latest` weekly or on demand. It fails on HIGH or
+  CRITICAL vulnerabilities that have a fix. If the weekly scan fails, merge the
+  fix and cut a new release.
 
 ---
 

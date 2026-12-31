@@ -1,5 +1,9 @@
 {
-	"extends": "./.svelte-kit/tsconfig.json",
+	"extends": "$app/tsconfig",
+	"include": ["src", "vite.config.ts"],
+	// SvelteKit requires this exclusion. The file is still type-checked, because
+	// src/service-worker-events.test.ts imports it.
+	"exclude": ["src/service-worker.ts"],
 	"compilerOptions": {
 		"allowJs": true,
 		"checkJs": true,

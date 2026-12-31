@@ -417,7 +417,7 @@
 						</thead>
 						<tbody>
 							{#each users as user (user.id)}
-								<tr class:locked-row={user.locked}>
+								<tr class={{ 'locked-row': user.locked }}>
 									<td class="col-username">{user.username}</td>
 									<td class="col-role">{user.is_admin ? 'Admin' : 'User'}</td>
 									<td class="col-status">
@@ -510,7 +510,7 @@
 					<!-- Mobile user cards (redesigned to match wireframe) -->
 					<ul class="mob-user-list">
 						{#each users as user (user.id)}
-							<li class="mob-user-item" class:mob-user-expanded={expandedUser === user.id}>
+							<li class={['mob-user-item', { 'mob-user-expanded': expandedUser === user.id }]}>
 								<button
 									class="mob-user-row"
 									onclick={() => expandedUser = expandedUser === user.id ? null : user.id}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { beforeNavigate, onNavigate, goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import {
 		toggleStrongCommand,
 		toggleEmphasisCommand,
@@ -36,7 +36,7 @@
 	import { finishTitleDraft } from '$lib/titleDraft';
 	import { cacheSavedNote, CACHE_SAVE_WARNING, latestTimestamp, SaveRequests } from '$lib/noteSave';
 
-	const noteId = $derived(Number($page.params.id));
+	const noteId = $derived(Number(page.params.id));
 
 	let note = $state<Note | null>(null);
 	let noteTags = $state<Tag[]>([]);
@@ -277,7 +277,7 @@
 	 * straight over without an extra tap.
 	 */
 	async function maybeFocusTitleForNewNote() {
-		const isNew = $page.url.searchParams.get('new') === '1';
+		const isNew = page.url.searchParams.get('new') === '1';
 		if (!isNew) return;
 		await tick();
 		titleInput?.focus();
@@ -554,32 +554,32 @@
 			<ChevronLeft size={18} />
 		</button>
 		<span class="tb-sep"></span>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.strong} onclick={() => cmd(toggleStrongCommand.key)} title="Bold" aria-pressed={activeFormats.strong}><Bold size={16} /></button>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.emphasis} onclick={() => cmd(toggleEmphasisCommand.key)} title="Italic" aria-pressed={activeFormats.emphasis}><Italic size={16} /></button>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.underline} onclick={() => cmd(toggleUnderlineCommand.key)} title="Underline" aria-pressed={activeFormats.underline}><Underline size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.strong }]} onclick={() => cmd(toggleStrongCommand.key)} title="Bold" aria-pressed={activeFormats.strong}><Bold size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.emphasis }]} onclick={() => cmd(toggleEmphasisCommand.key)} title="Italic" aria-pressed={activeFormats.emphasis}><Italic size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.underline }]} onclick={() => cmd(toggleUnderlineCommand.key)} title="Underline" aria-pressed={activeFormats.underline}><Underline size={16} /></button>
 		<div class="link-btn-wrap">
-			<button class="tb-btn" class:tb-btn-active={activeFormats.link} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
+			<button class={['tb-btn', { 'tb-btn-active': activeFormats.link }]} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
 			{#if showLinkDialog}
 				<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
 				<div class="link-dialog" role="dialog" aria-label="Insert link">
-					<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} use:focusInput />
+					<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
 					<button class="link-dialog-btn" onclick={applyLink}>Apply</button>
 				</div>
 			{/if}
 		</div>
 		<span class="tb-sep"></span>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.blockquote} onclick={() => cmd(wrapInBlockquoteCommand.key)} title="Quote" aria-pressed={activeFormats.blockquote}><Quote size={16} /></button>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.inlineCode} onclick={() => cmd(toggleInlineCodeCommand.key)} title="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.blockquote }]} onclick={() => cmd(wrapInBlockquoteCommand.key)} title="Quote" aria-pressed={activeFormats.blockquote}><Quote size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.inlineCode }]} onclick={() => cmd(toggleInlineCodeCommand.key)} title="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={16} /></button>
 		<button class="tb-btn" onclick={() => cmd(createCodeBlockCommand.key)} title="Code block"><FileCode2 size={16} /></button>
 		<span class="tb-sep"></span>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.bulletList} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} title="Bullet list" aria-pressed={activeFormats.bulletList}><List size={16} /></button>
-		<button class="tb-btn" class:tb-btn-active={activeFormats.orderedList} onclick={() => cmd(wrapInOrderedListCommand.key)} title="Numbered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.bulletList }]} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} title="Bullet list" aria-pressed={activeFormats.bulletList}><List size={16} /></button>
+		<button class={['tb-btn', { 'tb-btn-active': activeFormats.orderedList }]} onclick={() => cmd(wrapInOrderedListCommand.key)} title="Numbered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={16} /></button>
 		<button class="tb-btn" onclick={() => cmd(insertHrCommand.key)} title="Horizontal rule"><Minus size={16} /></button>
 		<span class="tb-sep"></span>
 		<button class="tb-btn" onclick={() => cmd(undoCommand.key)} title="Undo"><Undo2 size={16} /></button>
 		<button class="tb-btn" onclick={() => cmd(redoCommand.key)} title="Redo"><Redo2 size={16} /></button>
 		<span class="tb-sep"></span>
-		<button class="tb-btn" class:tb-lock-on={note.locked} onclick={toggleLock} title={note.locked ? 'Unlock note' : 'Lock note'} aria-pressed={note.locked}>
+		<button class={['tb-btn', { 'tb-lock-on': note.locked }]} onclick={toggleLock} title={note.locked ? 'Unlock note' : 'Lock note'} aria-pressed={note.locked}>
 			{#if note.locked}<Lock size={16} />{:else}<LockOpen size={16} />{/if}
 		</button>
 		<span class="tb-spacer"></span>
@@ -594,16 +594,14 @@
 		</a>
 		<span class="mob-topbar-spacer"></span>
 		<button
-			class="mob-topbar-btn"
-			class:mob-star-on={note.starred}
+			class={['mob-topbar-btn', { 'mob-star-on': note.starred }]}
 			onclick={mobToggleStar}
 			aria-label={note.starred ? 'Unstar note' : 'Star note'}
 		>
 			<Star size={20} aria-hidden="true" />
 		</button>
 		<button
-			class="mob-topbar-btn"
-			class:mob-lock-on={note.locked}
+			class={['mob-topbar-btn', { 'mob-lock-on': note.locked }]}
 			onclick={toggleLock}
 			aria-label={note.locked ? 'Unlock note' : 'Lock note'}
 		>
@@ -628,8 +626,7 @@
 		<!-- Desktop tag popover -->
 		<div class="tag-popover-wrap">
 			<button
-				class="tag-chip-btn"
-				class:tag-chip-btn-active={noteTags.length > 0}
+				class={['tag-chip-btn', { 'tag-chip-btn-active': noteTags.length > 0 }]}
 				onclick={() => (showTagPopover = !showTagPopover)}
 				title="Tags"
 			>
@@ -640,7 +637,7 @@
 				<div class="tag-popover">
 					<p class="popover-label">Tags</p>
 					{#each visibleTags as tag (tag.id)}
-						{@const c = tagColor(tag)}
+						{const c = $derived(tagColor(tag))}
 						<label class="popover-item">
 							<input type="checkbox" checked={!!noteTags.find(t => t.id === tag.id)} onchange={() => toggleTag(tag)} />
 							<span class="popover-tag-dot" style="background:{c.text}"></span>
@@ -658,7 +655,7 @@
 		{#if noteTags.length > 0}
 			<div class="note-tags-chips desk-only">
 				{#each noteTags as tag (tag.id)}
-					{@const c = tagColor(tag)}
+					{const c = $derived(tagColor(tag))}
 					<span class="note-tag-chip" style="--tag-bg:{c.bg};--tag-text:{c.text}">
 						<TagIcon size={9} />{tag.name}
 					</span>
@@ -707,29 +704,29 @@
 	</div>
 
 	<!-- ── Mobile format toolbar (above keyboard, shown when focused) ── -->
-	<div class="mob-format-bar" class:mob-format-bar-visible={editorFocused} role="toolbar" tabindex="-1" aria-label="Formatting" onmousedown={(e) => e.preventDefault()} onpointerdown={(e) => e.preventDefault()}>
+	<div class={['mob-format-bar', { 'mob-format-bar-visible': editorFocused }]} role="toolbar" tabindex="-1" aria-label="Formatting" onmousedown={(e) => e.preventDefault()} onpointerdown={(e) => e.preventDefault()}>
 		<div class="mob-toolbar-scroll">
 			<!-- Heading -->
 			<div class="mob-tb-wrap">
-				<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.heading !== null} onclick={() => (showMobHeadingMenu = !showMobHeadingMenu)} aria-label="Headings" aria-expanded={showMobHeadingMenu} aria-pressed={activeFormats.heading !== null}>H{activeFormats.heading ?? ''}</button>
+				<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.heading !== null }]} onclick={() => (showMobHeadingMenu = !showMobHeadingMenu)} aria-label="Headings" aria-expanded={showMobHeadingMenu} aria-pressed={activeFormats.heading !== null}>H{activeFormats.heading ?? ''}</button>
 				{#if showMobHeadingMenu}
 					<div class="mob-heading-backdrop" onclick={() => (showMobHeadingMenu = false)} role="presentation"></div>
 					<div class="mob-heading-menu">
 						{#each [1,2,3] as level}
-							<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.heading === level} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, level); showMobHeadingMenu = false; }} aria-label="Heading {level}" aria-pressed={activeFormats.heading === level}>H{level}</button>
+							<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.heading === level }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, level); showMobHeadingMenu = false; }} aria-label="Heading {level}" aria-pressed={activeFormats.heading === level}>H{level}</button>
 						{/each}
 					</div>
 				{/if}
 			</div>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.strong} onclick={() => cmd(toggleStrongCommand.key)} aria-label="Bold" aria-pressed={activeFormats.strong}><Bold size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.emphasis} onclick={() => cmd(toggleEmphasisCommand.key)} aria-label="Italic" aria-pressed={activeFormats.emphasis}><Italic size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.underline} onclick={() => cmd(toggleUnderlineCommand.key)} aria-label="Underline" aria-pressed={activeFormats.underline}><Underline size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.link} onclick={openLinkDialog} aria-label="Insert link" aria-pressed={activeFormats.link}><Link size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.blockquote} onclick={() => cmd(wrapInBlockquoteCommand.key)} aria-label="Quote" aria-pressed={activeFormats.blockquote}><Quote size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.inlineCode} onclick={() => cmd(toggleInlineCodeCommand.key)} aria-label="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.bulletList} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} aria-label="Bullet list" aria-pressed={activeFormats.bulletList}><List size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.orderedList} onclick={() => cmd(wrapInOrderedListCommand.key)} aria-label="Ordered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={22} /></button>
-			<button class="mob-tb-btn" class:mob-tb-btn-active={activeFormats.taskList} onclick={() => cmd(wrapInTaskListCommand.key)} aria-label="Checklist" aria-pressed={activeFormats.taskList}><ListTodo size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.strong }]} onclick={() => cmd(toggleStrongCommand.key)} aria-label="Bold" aria-pressed={activeFormats.strong}><Bold size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.emphasis }]} onclick={() => cmd(toggleEmphasisCommand.key)} aria-label="Italic" aria-pressed={activeFormats.emphasis}><Italic size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.underline }]} onclick={() => cmd(toggleUnderlineCommand.key)} aria-label="Underline" aria-pressed={activeFormats.underline}><Underline size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.link }]} onclick={openLinkDialog} aria-label="Insert link" aria-pressed={activeFormats.link}><Link size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.blockquote }]} onclick={() => cmd(wrapInBlockquoteCommand.key)} aria-label="Quote" aria-pressed={activeFormats.blockquote}><Quote size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.inlineCode }]} onclick={() => cmd(toggleInlineCodeCommand.key)} aria-label="Inline code" aria-pressed={activeFormats.inlineCode}><Code size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.bulletList }]} onclick={() => cmd(wrapSelectedInBulletListCommand.key)} aria-label="Bullet list" aria-pressed={activeFormats.bulletList}><List size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.orderedList }]} onclick={() => cmd(wrapInOrderedListCommand.key)} aria-label="Ordered list" aria-pressed={activeFormats.orderedList}><ListOrdered size={22} /></button>
+			<button class={['mob-tb-btn', { 'mob-tb-btn-active': activeFormats.taskList }]} onclick={() => cmd(wrapInTaskListCommand.key)} aria-label="Checklist" aria-pressed={activeFormats.taskList}><ListTodo size={22} /></button>
 			<button class="mob-tb-btn" onclick={() => cmd(insertHrCommand.key)} aria-label="Horizontal rule"><Minus size={22} /></button>
 			<button class="mob-tb-btn" onclick={() => cmd(undoCommand.key)} aria-label="Undo"><Undo2 size={22} /></button>
 			<button class="mob-tb-btn" onclick={() => cmd(redoCommand.key)} aria-label="Redo"><Redo2 size={22} /></button>
@@ -740,7 +737,7 @@
 	{#if showLinkDialog}
 		<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
 		<div class="mob-link-dialog" role="dialog" aria-label="Insert link">
-			<input class="mob-link-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} use:focusInput />
+			<input class="mob-link-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
 			<button class="mob-link-btn" onclick={applyLink}>Apply</button>
 		</div>
 	{/if}

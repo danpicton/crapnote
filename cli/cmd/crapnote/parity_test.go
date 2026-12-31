@@ -72,7 +72,7 @@ func loadContract(t *testing.T) []contractOp {
 	t.Helper()
 	data, err := os.ReadFile("../../../docs/api-contract.json")
 	if err != nil {
-		t.Fatalf("read api contract (generate with `make apispec` in backend/): %v", err)
+		t.Fatalf("read api contract (generate with `make apispec`): %v", err)
 	}
 	var c struct {
 		Version    int          `json:"version"`
