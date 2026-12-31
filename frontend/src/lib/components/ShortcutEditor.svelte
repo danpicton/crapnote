@@ -5,7 +5,6 @@
 	// Force re-reading shortcuts.list on each render by tracking a tick.
 	let tick = $state(0);
 
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars
 	const rows = $derived.by(() => {
 		void tick;
 		return shortcuts.list;

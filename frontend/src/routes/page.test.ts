@@ -221,7 +221,7 @@ describe('Notes page', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Hide sidebar' }));
 
 		const toolbar = await screen.findByRole('toolbar', { name: /formatting/i });
-		expect(getComputedStyle(toolbar).paddingLeft).toBe('3rem');
+		expect(getComputedStyle(toolbar).paddingLeft).toBe('48px');
 	});
 
 	it('restores the hidden state and last expanded width', async () => {
