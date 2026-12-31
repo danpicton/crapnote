@@ -200,7 +200,7 @@ test.describe('Notes', () => {
     // Establish SPA history with the editor as the current entry.
     await page.getByTitle('Archive', { exact: true }).click();
     await expect(page).toHaveURL('/archive');
-    await page.getByRole('link', { name: 'Back to notes' }).filter({ visible: true }).click();
+    await page.getByTitle('Notes', { exact: true }).click();
     await expect(page).toHaveURL('/');
     const title = page.getByPlaceholder(/note title/i);
     await expect(title).toHaveValue('Desktop original title');
@@ -212,7 +212,7 @@ test.describe('Notes', () => {
     await page.goBack();
     await saved;
     await expect(page).toHaveURL('/archive');
-    await page.getByRole('link', { name: 'Back to notes' }).filter({ visible: true }).click();
+    await page.getByTitle('Notes', { exact: true }).click();
     await expect(page.getByPlaceholder(/note title/i)).toHaveValue('Desktop saved on Back');
   });
 
@@ -279,7 +279,7 @@ test.describe('Notes', () => {
     const restored = page.waitForResponse((r) => r.url().includes('/restore') && r.request().method() === 'POST');
     await entry.getByRole('button', { name: 'Restore note' }).click();
     await restored;
-    await page.getByRole('link', { name: 'Back to notes' }).filter({ visible: true }).click();
+    await page.getByTitle('Notes', { exact: true }).click();
     await expect(page.getByPlaceholder(/note title/i)).toHaveValue('Saved before toolbar removal');
   });
 
@@ -306,11 +306,12 @@ test.describe('Notes', () => {
     // Check archive page
     await page.goto('/archive');
     await page.waitForResponse((r) => r.url().includes('/api/archive'));
-    await expect(page.getByText('To Archive')).toBeVisible();
+    await expect(page.locator('li.entry').filter({ hasText: 'To Archive' })).toBeVisible();
 
     // Restore
-    await page.getByRole('button', { name: /restore from archive/i }).click();
-    await expect(page.getByText('To Archive')).not.toBeVisible();
+    await page.locator('li.entry').filter({ hasText: 'To Archive' })
+      .getByRole('button', { name: /restore from archive/i }).click();
+    await expect(page.locator('li.entry').filter({ hasText: 'To Archive' })).not.toBeVisible();
   });
 
   test('can reach the trash from the sidebar and restore a note', async ({ page }) => {
@@ -323,7 +324,7 @@ test.describe('Notes', () => {
 
     // The trash must be reachable from the nav, not just by typing the URL.
     const trashed = page.waitForResponse((r) => r.url().includes('/api/trash'));
-    await page.getByTitle('Trash').click();
+    await page.getByTitle('Trash', { exact: true }).click();
     await expect(page).toHaveURL('/trash');
     await trashed;
     // The suite shares one database, so other tests' deletions sit here too —

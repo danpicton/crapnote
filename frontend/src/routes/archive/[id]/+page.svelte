@@ -30,8 +30,7 @@
 		goto('/archive');
 	}
 
-	async function deleteNote() {
-		if (!confirm('Permanently delete this note?')) return;
+	async function moveToTrash() {
 		try {
 			await api.notes.delete(noteId);
 		} catch (err) {
@@ -49,32 +48,28 @@
 </svelte:head>
 
 <div class="note-view">
-	<div class="mob-topbar">
-		<a href="/archive" class="topbar-btn" aria-label="Back to archive">
-			<ChevronLeft size={22} />
+	<div class="bar">
+		<a href="/archive" class="ui-icon-btn back" aria-label="Back to archive" title="Back to archive">
+			<ChevronLeft size={22} aria-hidden="true" />
 		</a>
 		{#if note}
-			<h1 class="topbar-title">{note.title || 'Untitled'}</h1>
+			<button class="ui-btn" onclick={restore}>
+				<ArchiveRestore size={16} aria-hidden="true" />Restore
+			</button>
+			{#if canArchiveOrDelete(note)}
+				<button class="ui-btn ui-btn-danger" onclick={moveToTrash}>
+					<Trash2 size={16} aria-hidden="true" />Move to Trash
+				</button>
+			{/if}
 		{/if}
 	</div>
 
-	{#if actionError}<div class="action-error" role="alert">{actionError}</div>{/if}
+	{#if actionError}<div class="ui-message ui-message-error ui-banner" role="alert">{actionError}</div>{/if}
 	{#if loading}
-		<div class="loading">Loading…</div>
+		<div class="ui-empty"><p>Loading…</p></div>
 	{:else if note}
-		<div class="editor-body">
-			<Editor value={note.body ?? ''} readonly />
-		</div>
-		<div class="note-footer">
-			<button class="footer-btn footer-restore" onclick={restore} title="Restore" aria-label="Restore">
-				<ArchiveRestore size={18} aria-hidden="true" />
-			</button>
-			{#if canArchiveOrDelete(note)}
-				<button class="footer-btn footer-delete" onclick={deleteNote} title="Delete permanently" aria-label="Delete permanently">
-					<Trash2 size={18} aria-hidden="true" />
-				</button>
-			{/if}
-		</div>
+		<h1>{note.title || 'Untitled'}</h1>
+		<Editor value={note.body ?? ''} readonly />
 	{/if}
 </div>
 
@@ -85,102 +80,29 @@
 		flex-direction: column;
 		background: var(--bg);
 		font-family: var(--sans);
-		overflow: hidden;
 	}
-
-	.mob-topbar {
+	.bar {
 		display: flex;
 		align-items: center;
-		padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 8px;
+		gap: 0.5rem;
+		flex-shrink: 0;
+		padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px;
 		border-bottom: 1px solid var(--border);
-		flex-shrink: 0;
-		gap: 4px;
+		background: var(--bg-toolbar);
 	}
-
-	.topbar-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 10px;
-		background: none;
-		border: none;
-		color: var(--text-2);
-		cursor: pointer;
-		text-decoration: none;
-		flex-shrink: 0;
-	}
-	.topbar-btn:hover { background: var(--bg-hover); }
-
-	.topbar-title {
-		flex: 1;
+	.back { margin-right: auto; }
+	.bar .ui-btn { padding-inline: 0.75rem; font-size: 0.8125rem; }
+	h1 {
+		margin: 0;
+		padding: 1.125rem 1.375rem 0.625rem;
+		border-bottom: 1px solid var(--border);
 		font-family: var(--serif);
-		font-weight: 700;
-		font-size: 1.5rem;
-		letter-spacing: -0.04em;
+		font-size: var(--title-size-mobile);
+		font-weight: var(--prose-heading-weight);
+		letter-spacing: var(--prose-heading-track);
 		line-height: 1.2;
 		color: var(--text);
-		margin: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
-
-	.action-error { padding: 0.75rem 1rem; background: #fee2e2; color: #991b1b; }
-
-	.loading {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-4);
-		font-size: 0.875rem;
-	}
-
-	.editor-body {
-		flex: 1;
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-	}
-
-	.editor-body :global(.editor-container) { padding: 0; }
-	.editor-body :global(.milkdown),
-	.editor-body :global(.milkdown-root) { flex: 1; min-height: 0; }
-	.editor-body :global(.ProseMirror) {
-		padding: 16px 22px 24px;
-		font-size: 17px;
-		line-height: 1.55;
-		text-align: left;
-	}
-
-	.note-footer {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 6px;
-		padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 8px);
-		border-top: 1px solid var(--border);
-		background: var(--bg-alt);
-		flex-shrink: 0;
-	}
-
-	.footer-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 10px;
-		border: none;
-		background: transparent;
-		color: var(--text-2);
-		cursor: pointer;
-	}
-	.footer-btn:hover { background: var(--bg-hover); color: var(--text); }
-
-	.footer-delete { color: var(--danger); }
-	.footer-delete:hover { background: var(--danger-bg); color: var(--danger); }
+	.note-view :global(.editor-container) { padding: 0.75rem 1.375rem; }
 </style>

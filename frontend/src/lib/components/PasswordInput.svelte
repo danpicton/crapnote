@@ -47,17 +47,19 @@
 	<input
 		{id}
 		{name}
+		class="ui-input"
 		type={visible ? 'text' : 'password'}
 		value={value}
 		autocomplete={autocomplete ?? 'current-password'}
 		{placeholder}
 		{required}
 		{disabled}
+		aria-invalid={invalid || undefined}
 		oninput={handleInput}
 	/>
 	<button
 		type="button"
-		class="toggle"
+		class="ui-icon-btn toggle"
 		onclick={() => (visible = !visible)}
 		aria-label={visible ? 'Hide password' : 'Show password'}
 		title={visible ? 'Hide password' : 'Show password'}
@@ -72,62 +74,16 @@
 </div>
 
 <style>
-	.pw-wrap {
-		position: relative;
-		display: flex;
-		align-items: stretch;
-	}
-
-	.pw-wrap input {
-		flex: 1;
-		min-width: 0;
-		padding: 0.4rem 2.25rem 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		border-radius: 0;
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		background: var(--bg);
-		color: var(--text);
-	}
-
-	.pw-wrap input:focus {
-		outline: none;
-		border-color: var(--accent);
-	}
-
-	/* Invalid state — applied by the parent when a required field fails
-	   submission validation. Cleared by the parent on the next input. */
-	.pw-wrap-invalid input {
-		border-color: var(--danger) !important;
-		border-width: 2px !important;
-		background: var(--danger-bg) !important;
-	}
+	.pw-wrap { position: relative; }
+	.pw-wrap input { padding-right: 2.5rem; }
 
 	.toggle {
 		position: absolute;
-		right: 0.25rem;
+		right: 0.125rem;
 		top: 50%;
 		transform: translateY(-50%);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		padding: 0;
-		border: none;
-		border-radius: 0.25rem;
-		background: transparent;
-		color: var(--text-3);
-		cursor: pointer;
 	}
-
-	.toggle:hover {
-		background: var(--bg-hover);
-		color: var(--text);
-	}
-
-	.toggle:disabled {
-		cursor: not-allowed;
-		opacity: 0.5;
+	@media (max-width: 640px) {
+		.pw-wrap input { padding-right: 3rem; }
 	}
 </style>

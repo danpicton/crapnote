@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Snippet } from 'svelte';
 import Layout from './+layout.svelte';
@@ -199,5 +199,30 @@ describe('Layout withholds the app until the session is settled', () => {
 		await new Promise((r) => setTimeout(r, 30));
 
 		expect(container.querySelector('[data-testid="app-loading"]')).toBeNull();
+	});
+});
+
+describe('Layout navigation', () => {
+	it('puts the screens and log out beside every screen for a signed-in user', () => {
+		mockAuth.user = { id: 1, username: 'alice' };
+		setPath('/trash');
+		render(Layout, { children: noopSnippet });
+
+		expect(screen.getByTitle('Archive')).toHaveAttribute('href', '/archive');
+		expect(screen.getByTitle('Trash')).toHaveAttribute('aria-current', 'page');
+		expect(screen.getByTitle('Settings')).toHaveAttribute('href', '/settings');
+		expect(screen.getByTitle('Log out')).toBeInTheDocument();
+	});
+
+	it.each([
+		['on the login page', () => setPath('/login')],
+		['while the offline copy is locked', () => { mockAuth.locked = true; }],
+		['when nobody is signed in', () => { mockAuth.user = null; }],
+	])('shows no navigation %s', (_when, arrange) => {
+		mockAuth.user = { id: 1, username: 'alice' };
+		arrange();
+		render(Layout, { children: noopSnippet });
+
+		expect(screen.queryByTitle('Archive')).not.toBeInTheDocument();
 	});
 });

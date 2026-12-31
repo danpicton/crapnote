@@ -102,7 +102,8 @@ function turnPinsIntoStars(store: IDBObjectStore): void {
 					new Date(b.local_updated_at).getTime() - new Date(a.local_updated_at).getTime()
 			);
 		const positions = new Map(byStarredListOrder.map((n, i) => [n.id, i + 1]));
-		for (const { pinned, pin_order: _dropped, flags_toggled, ...note } of notes) {
+		for (const { pinned, flags_toggled, ...note } of notes) {
+			delete note.pin_order;
 			const { pinned: pinToggled, ...toggled } = flags_toggled ?? {};
 			if (pinToggled) toggled.starred = true;
 			store.put({

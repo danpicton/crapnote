@@ -384,33 +384,6 @@ describe('Notes page', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it('shows logout button', async () => {
-		render(Page);
-		await waitFor(() => expect(screen.getByTitle(/log out/i)).toBeInTheDocument());
-	});
-
-	it('shows settings button', async () => {
-		render(Page);
-		await waitFor(() => expect(screen.getByTitle(/settings/i)).toBeInTheDocument());
-	});
-
-	it('shows archive nav button in sidebar bottom', async () => {
-		render(Page);
-		await waitFor(() => {
-			// The archive link in the bottom bar has title="Archive"
-			const archiveLinks = screen.getAllByTitle(/archive/i);
-			expect(archiveLinks.length).toBeGreaterThan(0);
-		});
-	});
-
-	it('shows a trash nav link in the sidebar bottom', async () => {
-		render(Page);
-		await waitFor(() => {
-			const trashLink = screen.getByTitle('Trash');
-			expect(trashLink.getAttribute('href')).toBe('/trash');
-		});
-	});
-
 	it('calls archive when archive button clicked on note', async () => {
 		vi.mocked(api.notes.archive).mockResolvedValueOnce(undefined);
 		render(Page);

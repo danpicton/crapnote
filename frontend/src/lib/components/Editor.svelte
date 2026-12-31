@@ -418,13 +418,13 @@
 	}
 
 	.editor-container :global(.ProseMirror a) {
-		color: var(--accent);
+		color: var(--accent-tx);
 		text-decoration: underline;
 		cursor: pointer;
 	}
 
 	.editor-container :global(.ProseMirror a:hover) {
-		color: var(--accent-dk);
+		color: var(--accent-tx);
 	}
 
 	/* ── Image blocks ── */

@@ -59,6 +59,7 @@ export interface Tag {
 export interface TrashEntry {
 	note_id: number;
 	title: string;
+	body: string;
 	deleted_at: string;
 	permanent_delete_at: string;
 }

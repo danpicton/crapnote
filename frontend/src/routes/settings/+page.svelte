@@ -1,22 +1,49 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, Users } from 'lucide-svelte';
+	import { ChevronRight, Users } from 'lucide-svelte';
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { theme } from '$lib/stores/theme.svelte';
 	import ApiTokens from '$lib/components/ApiTokens.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import ShortcutEditor from '$lib/components/ShortcutEditor.svelte';
-	import MobileTabBar from '$lib/components/MobileTabBar.svelte';
+	import PageFrame from '$lib/components/PageFrame.svelte';
+	import Section from '$lib/components/Section.svelte';
 	import { api, ApiError, type VersionStatus } from '$lib/api';
 
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			const target = e.target as Element;
-			if (!target.closest('input, textarea, [contenteditable]')) {
-				void goto('/');
-			}
-		}
+	const isAdmin = $derived(!auth.loading && !!auth.user?.is_admin);
+
+	const sections = $derived([
+		{ id: 'appearance', title: 'Appearance' },
+		{ id: 'password', title: 'Change password' },
+		{ id: 'shortcuts', title: 'Keyboard shortcuts' },
+		{ id: 'export', title: 'Export' },
+		{ id: 'import', title: 'Import' },
+		{ id: 'developer', title: 'Developer' },
+		...(isAdmin ? [{ id: 'administration', title: 'Administration' }] : []),
+	]);
+
+	// The contents list marks the section being read: the last one whose top
+	// has scrolled up to the top of the page, or the last of all at the end.
+	let scroller = $state<HTMLElement>();
+	let reading = $state('appearance');
+
+	// A section near the end cannot reach the top, so one picked from the list
+	// stays marked until the reader scrolls on themselves.
+	let picked = false;
+
+	function pick(id: string) {
+		picked = true;
+		reading = id;
+	}
+
+	function followScroll() {
+		if (!scroller || picked) return;
+		const top = scroller.getBoundingClientRect().top + 80;
+		const atEnd = scroller.scrollTop > 0 &&
+			scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
+		const passed = sections.filter(({ id }) =>
+			atEnd || (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= top);
+		reading = passed.at(-1)?.id ?? 'appearance';
 	}
 
 	let exportPassword = $state('');
@@ -172,128 +199,77 @@
 	<title>Settings — Crapnote</title>
 </svelte:head>
 
-<svelte:window onkeydown={handleKeydown} />
+<PageFrame title="Settings" tab="settings">
+	<div
+		class="settings"
+		role="presentation"
+		bind:this={scroller}
+		onscroll={followScroll}
+		onwheel={() => (picked = false)}
+		ontouchmove={() => (picked = false)}
+		onpointerdown={() => (picked = false)}
+		onkeydown={() => (picked = false)}
+	>
+		<nav class="contents" aria-label="Settings sections">
+			{#each sections as section (section.id)}
+				<a
+					href="#{section.id}"
+					onclick={() => pick(section.id)}
+					aria-current={reading === section.id ? 'true' : undefined}
+				>{section.title}</a>
+			{/each}
+		</nav>
 
-<div class="settings-page">
-	<a href="/" class="wordmark">Crapnote<span class="wordmark-dot" aria-hidden="true"></span></a>
-	<!-- Mobile page title (outside scrollable inner so it stays fixed at top) -->
-	<div class="mob-page-title-row">
-		<a href="/" class="mob-back-btn" aria-label="Back to notes"><ChevronLeft size={22} /></a>
-		<h1 class="mob-page-title">Settings<span class="accent-dot">.</span></h1>
-	</div>
-	<div class="settings-inner">
-		<header class="page-header">
-			<a href="/" class="back-btn" title="Back to notes" aria-label="Back to notes">
-				<ChevronLeft size={20} />
-			</a>
-			<h1 class="page-title">Settings<span class="accent-dot" aria-hidden="true">.</span></h1>
-		</header>
-
-		<!-- Export -->
-		<section class="section first-section">
-			<div class="section-label">
-				<h2>Export</h2>
-				<p>Everything you've written, as Markdown.</p>
-			</div>
-			<div class="section-body">
-				{#if exportError}<p role="alert" class="msg-error">{exportError}</p>{/if}
-				<form class="export-row" aria-label="Export notes" autocomplete="off" onsubmit={doExport}>
-					<div class="export-field">
-						<label for="export-archive-secret" class="field-label">Archive password (optional)</label>
-						<input
-							id="export-archive-secret"
-							name="export-archive-secret"
-							type="text"
-							bind:value={exportPassword}
-							autocomplete="off"
-							autocapitalize="none"
-							spellcheck={false}
-							class="field-input archive-secret-input"
-							disabled={exportSubmitting}
-						/>
+		<div class="sections">
+			<Section id="appearance" title="Appearance">
+				{#snippet hint()}How Crapnote looks on this device.{/snippet}
+				<div class="themes" role="radiogroup" aria-label="Theme">
+					{#each theme.themes as option (option.id)}
+						<label class="theme">
+							<input
+								type="radio"
+								name="theme"
+								value={option.id}
+								checked={theme.current === option.id}
+								onchange={() => theme.set(option.id)}
+							/>
+							<!-- A small Crapnote, drawn from the theme's own tokens. -->
+							<span class="swatch" data-theme={option.id} aria-hidden="true">
+								<span class="swatch-rail"><i></i></span>
+								<span class="swatch-list"><i></i><i></i><i></i></span>
+								<span class="swatch-note"><b>Aa</b><i></i></span>
+							</span>
+							<span class="theme-name">{option.label}</span>
+						</label>
+					{/each}
+				</div>
+				{#if isAdmin}
+					<div class="ui-field narrow global-theme">
+						<label for="global-theme" class="ui-label">Global theme</label>
+						<select
+							id="global-theme"
+							class="ui-input"
+							value={globalThemeSelection}
+							onchange={(e) => saveGlobalTheme(e.currentTarget.value)}
+						>
+							<option value="" disabled>Not set</option>
+							{#each theme.themes as option (option.id)}
+								<option value={option.id}>{option.label}</option>
+							{/each}
+						</select>
+						{#if globalThemeError}<p role="alert" class="ui-message ui-message-error">{globalThemeError}</p>{/if}
+						<p class="ui-hint">What every user sees until they pick a theme of their own.</p>
 					</div>
-					<button type="submit" class="btn-primary" disabled={exportSubmitting}>
-						{exportSubmitting ? 'Exporting…' : 'Export notes'}
-					</button>
-				</form>
-				<p class="hint">A ZIP of individual <code>.md</code> files. Password-protected if supplied.</p>
-			</div>
-		</section>
+				{/if}
+			</Section>
 
-		<!-- Import -->
-		<section class="section">
-			<div class="section-label">
-				<h2>Import</h2>
-				<p>Restore a Crapnote export as new notes.</p>
-			</div>
-			<div class="section-body">
-				{#if importError}<p role="alert" class="msg-error">{importError}</p>{/if}
-				{#if importSuccess}<p role="status" class="msg-success">{importSuccess}</p>{/if}
-				<form class="import-form" aria-label="Import notes" autocomplete="off" onsubmit={doImport}>
-					<label for="import-archive" class="field-label">Crapnote export ZIP</label>
-					<input
-						id="import-archive"
-						type="file"
-						accept=".zip,application/zip"
-						class="field-input import-file"
-						disabled={importSubmitting}
-						onchange={selectImportArchive}
-					/>
-					<label for="import-archive-secret" class="field-label">Export password (if encrypted)</label>
-					<input
-						id="import-archive-secret"
-						name="import-archive-secret"
-						type="text"
-						autocomplete="off"
-						autocapitalize="none"
-						spellcheck={false}
-						class="field-input archive-secret-input"
-						bind:value={importPassword}
-						disabled={importSubmitting}
-					/>
-					<button type="submit" class="btn-primary" disabled={importSubmitting || !importArchive}>
-						{importSubmitting ? 'Importing…' : 'Import notes'}
-					</button>
-					{#if importSubmitting}
-						<progress aria-label="Import progress" class="import-progress"></progress>
-					{/if}
-				</form>
-				<p class="hint import-hint">Imported notes start active, unstarred and unlocked, with fresh IDs and timestamps. Tags are not restored.</p>
-				<p class="hint">Limits: 100 MB compressed, 2,000 entries and 200 MB decompressed. The server accepts one import at a time. Uploads must finish within 2 minutes.</p>
-				<p class="hint">Relative image links not bundled in the ZIP are preserved. Legacy exports cannot identify removed image bundles.</p>
-				<p class="hint">Legacy exports with ambiguous title/body boundaries are rejected rather than changed. If this happens, remove boundary blank lines or shorten the source title, then export again.</p>
-			</div>
-		</section>
-
-		<!-- Administration -->
-		{#if !auth.loading && auth.user?.is_admin}
-		<section class="section">
-			<div class="section-label">
-				<h2>Administration</h2>
-				<p>Users and who can do what.</p>
-			</div>
-			<div class="section-body">
-				<a href="/admin" class="admin-link">
-					<span class="admin-link-icon" aria-hidden="true"><Users size={18} /></span>
-					<span class="admin-link-label">User management</span>
-					<ChevronRight size={18} class="admin-link-chevron" aria-hidden="true" />
-				</a>
-			</div>
-		</section>
-		{/if}
-
-		<!-- Change password -->
-		<section class="section">
-			<div class="section-label">
-				<h2>Change password</h2>
-				<p>For this account. Signs you out of other sessions.</p>
-			</div>
-			<div class="section-body">
-				{#if pwError}<p role="alert" class="msg-error">{pwError}</p>{/if}
-				{#if pwSuccess}<p role="status" class="msg-success">{pwSuccess}</p>{/if}
-				<form class="pw-form" aria-label="Change account password" onsubmit={changePassword} novalidate>
-					<div class="pw-field">
-						<label for="account-new-password" class="field-label">New password</label>
+			<Section id="password" title="Change password">
+				{#snippet hint()}For this account. Signs you out of other sessions.{/snippet}
+				<form class="form narrow" aria-label="Change account password" onsubmit={changePassword} novalidate>
+					{#if pwError}<p role="alert" class="ui-message ui-message-error">{pwError}</p>{/if}
+					{#if pwSuccess}<p role="status" class="ui-message">{pwSuccess}</p>{/if}
+					<div class="ui-field">
+						<label for="account-new-password" class="ui-label">New password</label>
 						<PasswordInput
 							id="account-new-password"
 							name="account-new-password"
@@ -304,8 +280,8 @@
 							oninput={() => clearInvalid('new')}
 						/>
 					</div>
-					<div class="pw-field">
-						<label for="account-new-password-confirmation" class="field-label">Confirm new password</label>
+					<div class="ui-field">
+						<label for="account-new-password-confirmation" class="ui-label">Confirm new password</label>
 						<PasswordInput
 							id="account-new-password-confirmation"
 							name="account-new-password-confirmation"
@@ -316,525 +292,247 @@
 							oninput={() => clearInvalid('confirm')}
 						/>
 					</div>
-					<button type="submit" class="btn-primary" disabled={pwSubmitting}>
+					<button type="submit" class="ui-btn ui-btn-primary" disabled={pwSubmitting}>
 						{pwSubmitting ? 'Updating…' : 'Update password'}
 					</button>
 				</form>
-			</div>
-		</section>
+			</Section>
 
-		<!-- Keyboard shortcuts (hidden on mobile) -->
-		<section class="section section-keyboard-shortcuts">
-			<div class="section-label">
-				<h2>Keyboard shortcuts</h2>
-				<p>Stored on this device. Press <kbd>?</kbd> anywhere to view the cheat sheet.</p>
-			</div>
-			<div class="section-body">
+			<Section id="shortcuts" title="Keyboard shortcuts" desktopOnly>
+				{#snippet hint()}Stored on this device. Press <kbd class="ui-kbd">?</kbd> anywhere to see them all.{/snippet}
 				<ShortcutEditor />
-			</div>
-		</section>
+			</Section>
 
-		<!-- Appearance -->
-		<section class="section">
-			<div class="section-label">
-				<h2>Appearance</h2>
-				<p>How Crapnote looks on this device.</p>
-			</div>
-			<div class="section-body">
-				<label class="theme-select-row">
-					<span class="theme-select-label">Theme</span>
-					<select
-						class="theme-select"
-						aria-label="Theme"
-						value={theme.current}
-						onchange={(e) => theme.set(e.currentTarget.value as (typeof theme.themes)[number]['id'])}
-					>
-						{#each theme.themes as option (option.id)}
-							<option value={option.id}>{option.label}</option>
-						{/each}
-					</select>
-				</label>
-				{#if !auth.loading && auth.user?.is_admin}
-					{#if globalThemeError}<p role="alert" class="msg-error">{globalThemeError}</p>{/if}
-					<label class="theme-select-row global-theme-row">
-						<span class="theme-select-label">Global theme</span>
-						<select
-							class="theme-select"
-							aria-label="Global theme"
-							value={globalThemeSelection}
-							onchange={(e) => saveGlobalTheme(e.currentTarget.value)}
-						>
-							<option value="" disabled>Not set</option>
-							{#each theme.themes as option (option.id)}
-								<option value={option.id}>{option.label}</option>
-							{/each}
-						</select>
-					</label>
-					<p class="hint">The default every user sees until they pick their own theme above.</p>
-				{/if}
-			</div>
-		</section>
+			<Section id="export" title="Export">
+				{#snippet hint()}Everything you've written, as a ZIP of <code>.md</code> files.{/snippet}
+				<form class="form narrow" aria-label="Export notes" autocomplete="off" onsubmit={doExport}>
+					{#if exportError}<p role="alert" class="ui-message ui-message-error">{exportError}</p>{/if}
+					<div class="ui-field">
+						<label for="export-archive-secret" class="ui-label">Archive password (optional)</label>
+						<input
+							id="export-archive-secret"
+							name="export-archive-secret"
+							type="text"
+							bind:value={exportPassword}
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck={false}
+							class="ui-input archive-secret-input"
+							disabled={exportSubmitting}
+						/>
+					</div>
+					<button type="submit" class="ui-btn ui-btn-primary" disabled={exportSubmitting}>
+						{exportSubmitting ? 'Exporting…' : 'Export notes'}
+					</button>
+				</form>
+			</Section>
 
-		<!-- Developer -->
-		<section class="section section-developer">
-			<div class="section-label">
-				<h2>Developer</h2>
-				<p>API tokens for CLIs, scripts, and backups.</p>
-			</div>
-			<div class="section-body">
+			<Section id="import" title="Import">
+				{#snippet hint()}Restore a Crapnote export as new notes.{/snippet}
+				<form class="form narrow" aria-label="Import notes" autocomplete="off" onsubmit={doImport}>
+					{#if importError}<p role="alert" class="ui-message ui-message-error">{importError}</p>{/if}
+					{#if importSuccess}<p role="status" class="ui-message">{importSuccess}</p>{/if}
+					<div class="ui-field">
+						<label for="import-archive" class="ui-label">Crapnote export ZIP</label>
+						<input
+							id="import-archive"
+							type="file"
+							accept=".zip,application/zip"
+							class="ui-input import-file"
+							disabled={importSubmitting}
+							onchange={selectImportArchive}
+						/>
+					</div>
+					<div class="ui-field">
+						<label for="import-archive-secret" class="ui-label">Export password (if encrypted)</label>
+						<input
+							id="import-archive-secret"
+							name="import-archive-secret"
+							type="text"
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck={false}
+							class="ui-input archive-secret-input"
+							bind:value={importPassword}
+							disabled={importSubmitting}
+						/>
+					</div>
+					<button type="submit" class="ui-btn ui-btn-primary" disabled={importSubmitting || !importArchive}>
+						{importSubmitting ? 'Importing…' : 'Import notes'}
+					</button>
+					{#if importSubmitting}
+						<progress aria-label="Import progress" class="import-progress"></progress>
+					{/if}
+				</form>
+				<p class="ui-hint">Imported notes start active, unstarred and unlocked, with fresh IDs and timestamps. Tags are not restored.</p>
+				<details>
+					<summary>Limits and older exports</summary>
+					<p class="ui-hint">Limits: 100 MB compressed, 2,000 entries and 200 MB decompressed. The server accepts one import at a time. Uploads must finish within 2 minutes.</p>
+					<p class="ui-hint">Relative image links not bundled in the ZIP are preserved. Legacy exports cannot identify removed image bundles.</p>
+					<p class="ui-hint">Legacy exports with ambiguous title/body boundaries are rejected rather than changed. If this happens, remove boundary blank lines or shorten the source title, then export again.</p>
+				</details>
+			</Section>
+
+			<Section id="developer" title="Developer">
+				{#snippet hint()}API tokens for CLIs, scripts, and backups. Send one as <code>Authorization: Bearer cnp_…</code>{/snippet}
 				<ApiTokens canCreate={canCreateTokens} authLoading={auth.loading} />
-			</div>
-		</section>
+			</Section>
 
-		<footer class="account-footer">
-			<span>Signed in as <strong class="account-name">{auth.user?.username}</strong></span>
-			{#if auth.user?.is_admin}<span class="admin-badge">Admin</span>{/if}
-			<span class="footer-separator" aria-hidden="true">·</span>
-			<span>
-				Crapnote
-				{#if versionStatus}
-					<code>{versionStatus.version}</code>
-				{:else}
-					<span class="version-loading">Checking…</span>
-				{/if}
-			</span>
-			{#if versionStatus?.update_available}
-				<span class="footer-separator" aria-hidden="true">·</span>
-				<span class="update-available">
-					{versionStatus.latest_version ? `${versionStatus.latest_version} available` : 'Update available'}
-				</span>
+			{#if isAdmin}
+				<Section id="administration" title="Administration">
+					{#snippet hint()}Users and who can do what.{/snippet}
+					<a href="/admin" class="ui-btn admin-link">
+						<Users size={16} aria-hidden="true" />
+						User management
+						<ChevronRight size={16} aria-hidden="true" />
+					</a>
+				</Section>
 			{/if}
-		</footer>
+
+			<footer class="account">
+				<span>Signed in as <strong class="account-name">{auth.user?.username}</strong></span>
+				{#if auth.user?.is_admin}<span class="ui-pill ui-pill-accent">Admin</span>{/if}
+				<span class="version">
+					Crapnote
+					{#if versionStatus}
+						<code class="ui-code">{versionStatus.version}</code>
+					{:else}
+						<span>Checking…</span>
+					{/if}
+				</span>
+				{#if versionStatus?.update_available}
+					<span class="ui-pill ui-pill-warn">
+						{versionStatus.latest_version ? `${versionStatus.latest_version} available` : 'Update available'}
+					</span>
+				{/if}
+			</footer>
+		</div>
 	</div>
-	<MobileTabBar activeTab="settings" />
-</div>
+</PageFrame>
 
 <style>
-	/* Scrollable full-height page */
-	.settings-page {
-		height: 100dvh;
-		overflow-y: auto;
-		background: var(--bg);
-		font-family: var(--sans);
-	}
-
-	.settings-inner {
-		max-width: 1040px;
-		margin: 0 auto;
-		padding: 0 3rem;
-	}
-
-	.page-header {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		/* 3.5rem top clears the fixed .wordmark (top: 1.25rem, ~1.5rem tall)
-		   so the page title doesn't overlap it on narrow desktop widths. */
-		padding: 3.5rem 0 1.5rem;
-		border-bottom: 1px solid var(--border);
-		margin-bottom: 0;
-	}
-
-	.back-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 0.25rem;
-		color: var(--text-3);
-		text-decoration: none;
-		flex-shrink: 0;
-	}
-	.back-btn:hover { color: var(--text); }
-
-	.page-title {
-		font-family: var(--serif);
-		font-weight: 700;
-		font-size: 2.125rem;
-		letter-spacing: -0.04em;
-		line-height: 1;
-		color: var(--text);
-		margin: 0;
+	.settings {
 		flex: 1;
-	}
-	.accent-dot { color: var(--accent); }
-
-	.wordmark {
-		position: fixed;
-		top: 1.25rem;
-		left: 1.25rem;
-		z-index: 10;
-		font-family: var(--serif);
-		font-weight: 800;
-		font-size: 1.5rem;
-		letter-spacing: -0.04em;
-		line-height: 1;
-		color: var(--text);
-		text-decoration: none;
-		display: inline-flex;
-		align-items: baseline;
-	}
-	.wordmark:hover { opacity: 0.8; }
-	.wordmark-dot {
-		display: inline-block;
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: var(--accent);
-		margin-left: 3px;
-		margin-bottom: 1px;
-	}
-
-	/* Two-column section layout */
-	.section {
-		display: grid;
-		grid-template-columns: 220px 1fr;
-		gap: 2.5rem;
-		padding: 2.25rem 0;
-		border-top: 1px solid var(--border);
-	}
-	.first-section { border-top: none; }
-
-	.section-label h2 {
-		font-family: var(--serif);
-		font-weight: 600;
-		font-size: 1.375rem;
-		letter-spacing: -0.02em;
-		line-height: 1.1;
-		color: var(--text);
-		margin: 0 0 0.375rem;
-	}
-	.section-label p {
-		font-size: 0.8125rem;
-		color: var(--text-3);
-		line-height: 1.5;
-		margin: 0;
-	}
-	.section-label kbd {
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		padding: 0 0.3rem;
-		border: 1px solid var(--border-md);
-		background: var(--bg-hover);
-		color: var(--text);
-	}
-
-	.section-body { min-width: 0; }
-
-	.field-input {
-		padding: 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		background: var(--bg);
-		color: var(--text);
-		outline: none;
-		width: 260px;
-		max-width: 100%;
-	}
-	.field-input:focus { border-color: var(--accent); }
-
-	.field-label {
-		font-size: 0.6875rem;
-		color: var(--text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		display: block;
-		margin-bottom: 0.375rem;
-	}
-
-	.btn-primary {
-		padding: 0.4rem 0.875rem;
-		background: var(--accent);
-		color: white;
-		border: none;
-		cursor: pointer;
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		white-space: nowrap;
-	}
-	.btn-primary:hover { background: var(--accent-dk); }
-	.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-
-	.admin-link {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.625rem;
-		padding: 0.5rem 0.75rem 0.5rem 0.625rem;
-		border: 1px solid var(--border-md);
-		background: var(--bg);
-		color: var(--text);
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		cursor: pointer;
-		text-decoration: none;
-		transition: border-color 0.15s, background 0.15s;
-	}
-	.admin-link:hover {
-		background: var(--bg-hover);
-		border-color: var(--accent);
-	}
-	.admin-link-icon {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--accent);
-	}
-	.admin-link-label { font-weight: 500; }
-	:global(.admin-link-chevron) { color: var(--text-3); }
-
-	.export-row { display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 0.5rem; }
-	.export-field { display: flex; flex-direction: column; }
-	.import-form { display: grid; grid-template-columns: minmax(0, 260px) auto; gap: 0.5rem; align-items: end; max-width: 520px; }
-	.import-form .field-label { grid-column: 1 / -1; margin: 0; }
-	.import-file { width: 100%; box-sizing: border-box; }
-	.import-progress { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
-	.import-hint { margin-top: 0.75rem; }
-
-	/* Chrome treats every type=password field on this page as an account
-	   credential, even in a separate autocomplete=off form. Keep the archive
-	   secret out of that heuristic while preserving the obscured display. */
-	.archive-secret-input { -webkit-text-security: disc; }
-
-	/* Theme selector */
-	.theme-select-row {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.625rem;
-		cursor: pointer;
-		user-select: none;
-	}
-	.theme-select-label { font-size: 0.875rem; color: var(--text); font-family: var(--sans); }
-	.theme-select {
-		padding: 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		background: var(--bg);
-		color: var(--text);
-		outline: none;
-		cursor: pointer;
-	}
-	.theme-select:focus { border-color: var(--accent); }
-	.global-theme-row { margin-top: 0.875rem; }
-	.theme-select-row + .hint { margin-top: 0.375rem; }
-
-	.hint { font-size: 0.8125rem; color: var(--text-3); margin: 0; line-height: 1.5; }
-	.hint code { font-family: var(--mono); font-size: 0.75rem; background: var(--bg-hover); padding: 1px 5px; color: var(--text-2); }
-
-	.pw-form { display: flex; flex-direction: column; gap: 1rem; max-width: 320px; }
-	.pw-field { display: flex; flex-direction: column; gap: 0.25rem; }
-
-	.msg-error {
-		color: var(--danger);
-		font-size: 0.8125rem;
-		padding: 0.4rem 0.625rem;
-		background: var(--danger-bg);
-		border: 1px solid var(--danger-bd);
-		margin: 0 0 0.5rem;
-		font-family: var(--sans);
-	}
-	.msg-success {
-		color: var(--accent);
-		font-size: 0.8125rem;
-		padding: 0.4rem 0.625rem;
-		background: var(--accent-lt);
-		margin: 0 0 0.5rem;
-		font-family: var(--sans);
-	}
-
-	.account-footer {
+		min-height: 0;
 		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
-		flex-wrap: wrap;
-		padding: 1.75rem 0 2.5rem;
+		align-items: flex-start;
+		gap: 3rem;
+		padding: 0 2rem 0 0.625rem;
+		overflow-y: auto;
+		scroll-behavior: smooth;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-md) transparent;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.settings { scroll-behavior: auto; }
+	}
+
+	.contents {
+		position: sticky;
+		top: 0;
+		width: 12rem;
+		flex-shrink: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+		padding-top: 1.375rem;
+	}
+	.contents a {
+		padding: 0.4375rem 0.625rem;
+		border-radius: var(--radius);
+		font-size: 0.84375rem;
 		color: var(--text-3);
-		font-size: 0.75rem;
+		text-decoration: none;
 	}
-	.account-name { color: var(--text-2); font-weight: 600; }
-	.admin-badge {
-		font-size: 0.625rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		padding: 0.1rem 0.35rem;
-		border: 1px solid var(--border);
-		color: var(--text-2);
+	.contents a:hover { background: var(--bg-hover); color: var(--text); }
+	.contents a[aria-current] { background: var(--bg-select); color: var(--text); font-weight: 600; }
+
+	.sections { flex: 1; min-width: 0; max-width: 46rem; }
+	.narrow { max-width: 24rem; }
+	.form { display: flex; flex-direction: column; align-items: stretch; gap: 0.875rem; }
+	.form .ui-btn { align-self: flex-start; }
+	.form + :global(.ui-hint) { margin-top: 1rem; }
+
+	/* ── Theme picker ── */
+	.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 1rem; }
+	.theme { position: relative; display: block; cursor: pointer; }
+	.theme input { position: absolute; opacity: 0; pointer-events: none; }
+	.theme-name { display: block; margin-top: 0.4375rem; font-size: 0.8125rem; color: var(--text-2); }
+	.theme:has(:checked) .theme-name { font-weight: 600; color: var(--text); }
+	.swatch {
+		display: flex;
+		height: 5.25rem;
+		overflow: hidden;
+		border: 1px solid var(--border-md);
+		border-radius: var(--radius-lg);
+		background: var(--bg);
 	}
-	.account-footer code { color: var(--text-2); font-family: var(--mono); font-size: 0.75rem; }
-	.footer-separator { color: var(--border-md); }
-	.update-available { color: var(--accent); }
-	.version-loading { color: var(--text-3); font-size: 0.75rem; }
+	/* The ring is the page's theme, not the swatch's, so it stands out alike on all. */
+	.theme::before {
+		content: '';
+		position: absolute;
+		inset: -4px -4px auto;
+		height: calc(5.25rem + 8px);
+		box-sizing: border-box;
+		border: 2px solid transparent;
+		border-radius: calc(var(--radius-lg) + 3px);
+		pointer-events: none;
+	}
+	.theme:hover::before { border-color: var(--border-md); }
+	.theme:has(:checked)::before { border-color: var(--accent); }
+	.theme:has(:focus-visible)::before { outline: 2px solid var(--focus); outline-offset: 1px; }
+	.swatch i { display: block; border-radius: var(--radius-round); }
+	.swatch-rail { width: 14%; padding: 0.5rem 0.1875rem; background: var(--rail-bg); border-right: 1px solid var(--border); box-sizing: border-box; }
+	.swatch-rail i { height: 0.6875rem; background: var(--rail-on-bg); border-radius: var(--radius); }
+	.swatch-list { width: 34%; display: flex; flex-direction: column; gap: 0.375rem; padding: 0.5rem 0.375rem; background: var(--bg-alt); border-right: 1px solid var(--border); box-sizing: border-box; }
+	.swatch-list i { height: 0.25rem; background: var(--text-4); }
+	.swatch-list i:first-child { width: 70%; background: var(--accent); }
+	.swatch-note { flex: 1; padding: 0.375rem 0.5rem; }
+	.swatch-note b { display: block; margin-bottom: 0.375rem; font-family: var(--serif); font-weight: var(--prose-heading-weight); font-size: 1.125rem; line-height: 1.2; color: var(--text); }
+	.swatch-note i { width: 80%; height: 0.1875rem; background: var(--border-md); }
+	.global-theme { margin-top: 1.5rem; }
 
-	/* Desktop: hide mobile-only elements */
-	.mob-page-title-row { display: none; }
+	/* ── Import ── */
+	.import-file { padding: 0.25rem; cursor: pointer; }
+	.import-file::file-selector-button {
+		margin-right: 0.75rem;
+		padding: 0.3125rem 0.75rem;
+		border: 1px solid var(--border-md);
+		border-radius: var(--radius);
+		background: var(--bg-toolbar);
+		color: var(--text);
+		font: 500 0.75rem var(--sans);
+		cursor: pointer;
+	}
+	.import-progress { width: 100%; accent-color: var(--accent); }
+	details { margin-top: 0.75rem; font-size: 0.8125rem; color: var(--text-3); }
+	summary { width: fit-content; cursor: pointer; }
+	summary:hover { color: var(--text); }
+	details .ui-hint { margin-top: 0.5rem; }
 
-	/* Responsive */
+	.account {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
+		padding: 1.25rem 0 2.5rem;
+		border-top: 1px solid var(--border);
+		font-size: 0.8125rem;
+		color: var(--text-3);
+	}
+	.account-name { color: var(--text); }
+	.version { margin-left: auto; }
+
+	@media (max-width: 900px) {
+		.settings { gap: 1.5rem; }
+		.contents { width: 9.5rem; }
+	}
 	@media (max-width: 640px) {
-		.settings-page {
-			display: flex;
-			flex-direction: column;
-			height: 100dvh;
-			overflow: hidden;
-		}
-
-		/* Scrollable content area */
-		.settings-inner {
-			padding: 0;
-			flex: 1;
-			overflow-y: scroll;
-		}
-
-		/* Hide desktop wordmark (overlaps on mobile) */
-		.wordmark { display: none; }
-
-		/* Hide desktop page header layout (back btn + title in a row) */
-		.page-header { display: none; }
-
-		/* Mobile top bar: back chevron + title */
-		.mob-page-title-row {
-			display: flex;
-			align-items: center;
-			gap: 0.25rem;
-			padding: calc(env(safe-area-inset-top, 0px) + 14px) 20px 12px;
-			background: var(--bg-alt);
-			flex-shrink: 0;
-		}
-		.mob-back-btn {
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			width: 36px;
-			height: 36px;
-			color: var(--text-3);
-			text-decoration: none;
-			flex-shrink: 0;
-			margin-left: -8px;
-			margin-right: 2px;
-		}
-		.mob-back-btn:hover { color: var(--text); }
-		.mob-page-title {
-			font-family: var(--serif);
-			font-size: 26px;
-			font-weight: 700;
-			color: var(--text);
-			margin: 0;
-			line-height: 1;
-		}
-
-		/* Sections: single column with side padding */
-		.section { grid-template-columns: 1fr; gap: 0; padding: 14px 16px 12px; }
-		.first-section { padding-top: 14px; border-top: none; }
-
-		/* Section label */
-		.section-label p { display: none; }
-		.section-label h2 {
-			font-size: 13px;
-			font-weight: 600;
-			text-transform: uppercase;
-			letter-spacing: 0.06em;
-			color: var(--text-3);
-			margin-bottom: 6px;
-			font-family: var(--sans);
-		}
-
-		/* Section body: card appearance */
-		.section-body {
-			background: var(--bg-alt);
-			border-radius: 14px;
-			padding: 2px 0;
-			overflow: hidden;
-		}
-
-		/* Keyboard shortcuts and developer section — hide on mobile (desktop-only content) */
-		.section-keyboard-shortcuts { display: none; }
-		.section-developer { display: none; }
-
-		.account-footer {
-			padding: 1.5rem 1rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
-		}
-
-		/* Export row: flat input row, then button with breathing room */
-		.export-row { flex-direction: column; gap: 0; padding: 0; }
-		.export-row .field-input {
-			border: none;
-			border-bottom: 1px solid var(--border);
-			border-radius: 0;
-			background: transparent;
-			padding: 14px 16px;
-			font-size: 16px;
-			width: 100%;
-			box-sizing: border-box;
-			outline: none;
-		}
-		.export-row .btn-primary { margin: 12px 16px 0; width: calc(100% - 32px); box-sizing: border-box; }
-		.import-form { display: flex; flex-direction: column; gap: 0; }
-		.import-form .field-label { padding: 12px 16px 4px; }
-		.import-form .field-input { width: 100%; }
-		.import-form .btn-primary { margin: 12px 16px; width: calc(100% - 32px); }
-		.import-progress { margin: 0 16px 12px; width: calc(100% - 32px); }
-		.hint { padding: 8px 16px 14px; }
-
-		/* Buttons full-width on mobile */
-		.btn-primary { width: 100%; box-sizing: border-box; padding: 13px 16px; font-size: 16px; border-radius: 10px; }
-		.admin-link {
-			display: flex;
-			align-items: center;
-			gap: 12px;
-			width: 100%;
-			box-sizing: border-box;
-			padding: 14px 16px;
-			background: none;
-			border: none;
-			font-size: 16px;
-			color: var(--text);
-			min-height: 48px;
-			text-decoration: none;
-			border-radius: 0;
-		}
-		.admin-link-label { flex: 1; }
-		.field-input { width: 100%; border-radius: 0; padding: 14px 16px; font-size: 16px; border: none; border-bottom: 1px solid var(--border); background: transparent; outline: none; box-sizing: border-box; }
-		.field-input:focus { border-bottom-color: var(--accent); }
-
-		/* Theme selector row: full-width list item */
-		.theme-select-row {
-			display: flex;
-			align-items: center;
-			justify-content: space-between;
-			padding: 14px 16px;
-			min-height: 48px;
-			width: 100%;
-			box-sizing: border-box;
-		}
-		.theme-select-label { font-size: 16px; }
-		.theme-select { font-size: 16px; min-height: 44px; }
-
-		/* PasswordInput: flat borderless rows inside card */
-		.section :global(.pw-wrap) { width: 100%; }
-		.section :global(.pw-wrap input) {
-			border: none;
-			border-radius: 0;
-			background: transparent;
-			padding: 6px 2.75rem 12px 16px;
-			font-size: 16px;
-			box-sizing: border-box;
-			width: 100%;
-			outline: none;
-		}
-		.section :global(.pw-wrap .toggle) { right: 12px; }
-
-		/* Password fields: flat rows with bottom separator */
-		.pw-form { max-width: none; gap: 0; }
-		.pw-field {
-			display: flex;
-			flex-direction: column;
-			gap: 0;
-			padding: 0;
-			border-bottom: 1px solid var(--border);
-		}
-		.field-label { font-size: 11px; color: var(--text-4); margin-bottom: 0; display: block; padding: 12px 16px 4px; text-transform: uppercase; letter-spacing: 0.06em; }
-		.pw-form .btn-primary { margin: 12px 16px; width: calc(100% - 32px); box-sizing: border-box; }
-
+		.settings { display: block; padding: 0 1.25rem; }
+		.contents { display: none; }
+		.narrow { max-width: none; }
+		.form .ui-btn { align-self: stretch; }
+		.admin-link { width: 100%; }
+		.themes { gap: 1.125rem 0.875rem; grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr)); }
 	}
 </style>

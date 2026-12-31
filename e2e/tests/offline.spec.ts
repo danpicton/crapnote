@@ -237,7 +237,7 @@ test.describe('Offline immediately after login (no reload, no prior clicks)', ()
 
     // New note → /notes/[tempId] — the editor screen carries the heaviest
     // chunk graph (Milkdown). It was never visited online.
-    await page.locator('.mob-new-btn').click();
+    await page.getByRole('button', { name: 'New note' }).filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/notes\/-\d+/);
     await expect(page.getByPlaceholder(/note title/i)).toBeVisible({ timeout: 15_000 });
 
@@ -253,7 +253,7 @@ test.describe('Offline immediately after login (no reload, no prior clicks)', ()
     // is covered by the cold-start spec above; what matters here is that the
     // route's chunk was already in the module registry.
     await expect(page).toHaveURL(/\/archive$/);
-    await expect(page.locator('.mob-wordmark, .page-title').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Archive', exact: true })).toBeVisible();
   });
 });
 

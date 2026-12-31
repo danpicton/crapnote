@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TrashPage from './+page.svelte';
 
@@ -23,6 +23,9 @@ vi.mock('$lib/api', () => {
 };
 });
 
+vi.mock('$lib/components/Editor.svelte', async () => ({
+	default: (await import('../../__mocks__/ReadonlyEditor.svelte')).default,
+}));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 import { api, OfflineError } from '$lib/api';
@@ -30,14 +33,23 @@ import { api, OfflineError } from '$lib/api';
 const mockEntry = (overrides = {}) => ({
 	note_id: 1,
 	title: 'Deleted Note',
+	body: 'Old words',
 	deleted_at: '2024-01-01T00:00:00Z',
 	permanent_delete_at: '2024-01-08T00:00:00Z',
 	...overrides,
 });
 
+// The open note's title shows in the reading pane as well as the list.
+const row = (title: string) => within(screen.getByRole('list')).getByText(title);
+const queryRow = (title: string) => {
+	const list = screen.queryByRole('list');
+	return list && within(list).queryByText(title);
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(api.trash.list).mockResolvedValue([mockEntry()]);
+	vi.stubGlobal('confirm', vi.fn(() => true));
 });
 
 describe('Trash page', () => {
@@ -51,7 +63,7 @@ describe('Trash page', () => {
 	it('shows trashed note titles', async () => {
 		render(TrashPage);
 		await waitFor(() => {
-			expect(screen.getByText('Deleted Note')).toBeInTheDocument();
+			expect(row('Deleted Note')).toBeInTheDocument();
 		});
 	});
 
@@ -60,13 +72,13 @@ describe('Trash page', () => {
 			.mockResolvedValueOnce([mockEntry()])
 			.mockResolvedValueOnce([]);
 		const firstVisit = render(TrashPage);
-		await screen.findByText('Deleted Note');
+		await waitFor(() => row('Deleted Note'));
 
 		firstVisit.unmount();
 		render(TrashPage);
 
 		await screen.findByText(/trash is empty/i);
-		expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument();
+		expect(queryRow('Deleted Note')).toBeNull();
 		expect(api.trash.list).toHaveBeenCalledTimes(2);
 	});
 
@@ -96,7 +108,7 @@ describe('Trash page', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: /clear search/i }));
 
-		await waitFor(() => expect(screen.getByText('Deleted Note')).toBeInTheDocument());
+		await waitFor(() => expect(row('Deleted Note')).toBeInTheDocument());
 		expect(input).toHaveValue('');
 		expect(api.trash.list).toHaveBeenLastCalledWith({}, expect.any(AbortSignal));
 	});
@@ -110,9 +122,9 @@ describe('Trash page', () => {
 		await fireEvent.input(await screen.findByRole('searchbox', { name: /search trash/i }), {
 			target: { value: 'matching' },
 		});
-		await screen.findByText('Matching note');
+		await waitFor(() => row('Matching note'));
 
-		await fireEvent.click(screen.getByRole('button', { name: /restore note/i }));
+		await fireEvent.click(screen.getByTitle('Restore note'));
 
 		await waitFor(() => expect(api.trash.restore).toHaveBeenCalledWith(2));
 	});
@@ -128,16 +140,16 @@ describe('Trash page', () => {
 		vi.mocked(api.trash.restore).mockResolvedValueOnce(undefined);
 		render(TrashPage);
 		const input = await screen.findByRole('searchbox', { name: /search trash/i });
-		await screen.findByText('Deleted Note');
+		await waitFor(() => row('Deleted Note'));
 		await fireEvent.input(input, { target: { value: 'deleted' } });
-		await fireEvent.click(screen.getByRole('button', { name: /restore note/i }));
-		await waitFor(() => expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument());
+		await fireEvent.click(screen.getByTitle('Restore note'));
+		await waitFor(() => expect(queryRow('Deleted Note')).toBeNull());
 
 		resolveSearch([mockEntry()]);
 		await searchResponse;
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
-		expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument();
+		expect(queryRow('Deleted Note')).toBeNull();
 	});
 
 	it('does not resurrect a permanently deleted note when an older search finishes', async () => {
@@ -151,16 +163,16 @@ describe('Trash page', () => {
 		vi.mocked(api.trash.deleteOne).mockResolvedValueOnce(undefined);
 		render(TrashPage);
 		const input = await screen.findByRole('searchbox', { name: /search trash/i });
-		await screen.findByText('Deleted Note');
+		await waitFor(() => row('Deleted Note'));
 		await fireEvent.input(input, { target: { value: 'deleted' } });
-		await fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
-		await waitFor(() => expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument());
+		await fireEvent.click(screen.getByTitle('Delete permanently'));
+		await waitFor(() => expect(queryRow('Deleted Note')).toBeNull());
 
 		resolveSearch([mockEntry()]);
 		await searchResponse;
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
-		expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument();
+		expect(queryRow('Deleted Note')).toBeNull();
 	});
 
 	it('does not refill emptied trash when an older search finishes', async () => {
@@ -172,20 +184,18 @@ describe('Trash page', () => {
 			.mockResolvedValueOnce([mockEntry()])
 			.mockReturnValueOnce(searchResponse);
 		vi.mocked(api.trash.empty).mockResolvedValueOnce(undefined);
-		vi.stubGlobal('confirm', () => true);
 		render(TrashPage);
 		const input = await screen.findByRole('searchbox', { name: /search trash/i });
-		await screen.findByText('Deleted Note');
+		await waitFor(() => row('Deleted Note'));
 		await fireEvent.input(input, { target: { value: 'deleted' } });
 		await fireEvent.click(screen.getByRole('button', { name: /empty trash/i }));
-		await waitFor(() => expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument());
+		await waitFor(() => expect(queryRow('Deleted Note')).toBeNull());
 
 		resolveSearch([mockEntry()]);
 		await searchResponse;
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
-		expect(screen.queryByText('Deleted Note')).not.toBeInTheDocument();
-		vi.unstubAllGlobals();
+		expect(queryRow('Deleted Note')).toBeNull();
 	});
 
 	it('permanently deletes a note from filtered results', async () => {
@@ -197,9 +207,9 @@ describe('Trash page', () => {
 		await fireEvent.input(await screen.findByRole('searchbox', { name: /search trash/i }), {
 			target: { value: 'matching' },
 		});
-		await screen.findByText('Matching note');
+		await waitFor(() => row('Matching note'));
 
-		await fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
+		await fireEvent.click(screen.getByTitle('Delete permanently'));
 
 		await waitFor(() => expect(api.trash.deleteOne).toHaveBeenCalledWith(2));
 	});
@@ -216,8 +226,8 @@ describe('Trash page', () => {
 		// list already mocked in beforeEach to return [mockEntry()]
 		render(TrashPage);
 
-		await waitFor(() => screen.getByText('Deleted Note'));
-		await fireEvent.click(screen.getByRole('button', { name: /restore/i }));
+		await waitFor(() => row('Deleted Note'));
+		await fireEvent.click(screen.getByTitle('Restore note'));
 
 		await waitFor(() => {
 			expect(api.trash.restore).toHaveBeenCalledWith(1);
@@ -225,7 +235,6 @@ describe('Trash page', () => {
 	});
 
 	it('calls empty on empty trash button', async () => {
-		vi.stubGlobal('confirm', () => true);
 		vi.mocked(api.trash.empty).mockResolvedValueOnce(undefined);
 		vi.mocked(api.trash.list).mockResolvedValue([]);
 		render(TrashPage);
@@ -236,7 +245,6 @@ describe('Trash page', () => {
 		await waitFor(() => {
 			expect(api.trash.empty).toHaveBeenCalled();
 		});
-		vi.unstubAllGlobals();
 	});
 
 	it('shows empty state when trash is empty', async () => {
@@ -289,5 +297,38 @@ describe('trash navigation', () => {
 		expect((await screen.findByRole('link', { name: 'Archive' })).getAttribute('href')).toBe(
 			'/archive'
 		);
+	});
+});
+
+describe('Reading and removing trashed notes', () => {
+	it('shows what a note says before it is restored or deleted', async () => {
+		render(TrashPage);
+		expect(await screen.findByTestId('reader')).toHaveTextContent('Old words');
+	});
+
+	it('asks before deleting for good, and keeps the note if refused', async () => {
+		vi.stubGlobal('confirm', vi.fn(() => false));
+		render(TrashPage);
+		await waitFor(() => row('Deleted Note'));
+
+		await fireEvent.click(screen.getByTitle('Delete permanently'));
+
+		expect(confirm).toHaveBeenCalledWith('Delete “Deleted Note” for good? This cannot be undone.');
+		expect(api.trash.deleteOne).not.toHaveBeenCalled();
+		expect(row('Deleted Note')).toBeInTheDocument();
+	});
+
+	it('opens a note over the list on a phone, and goes back', async () => {
+		vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+		render(TrashPage);
+		await waitFor(() => row('Deleted Note'));
+		expect(screen.queryByTestId('reader')).toBeNull();
+
+		await fireEvent.click(row('Deleted Note'));
+		expect(screen.getByTestId('reader')).toHaveTextContent('Old words');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to trash' }));
+		expect(screen.queryByTestId('reader')).toBeNull();
+		vi.unstubAllGlobals();
 	});
 });

@@ -27,7 +27,7 @@ describe('archived note view', () => {
 		await waitFor(() => screen.getByText('Archived note'));
 
 		expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: /delete permanently/i })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Move to Trash' })).not.toBeInTheDocument();
 	});
 
 	it('shows delete when unlocked', async () => {
@@ -35,6 +35,6 @@ describe('archived note view', () => {
 		render(Page);
 		await waitFor(() => screen.getByText('Archived note'));
 
-		expect(screen.getByRole('button', { name: /delete permanently/i })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Move to Trash' })).toBeInTheDocument();
 	});
 });

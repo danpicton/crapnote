@@ -37,7 +37,7 @@ async function waitForStartupPurge(page: Page, server: IsolatedServer, noteID: n
 }
 
 async function returnToNotes(page: Page, server: IsolatedServer) {
-  await page.getByRole('link', { name: 'Back to notes' }).filter({ visible: true }).click();
+  await page.getByTitle('Notes', { exact: true }).click();
   await expect(page).toHaveURL(`${server.baseURL}/`);
 }
 

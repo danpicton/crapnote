@@ -1,21 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ChevronLeft, ChevronRight, UserPlus, Trash2, Lock, LockOpen, KeyRound, Mail, Copy, Check, Webhook } from 'lucide-svelte';
+	import { ChevronRight, UserPlus, Trash2, Lock, LockOpen, KeyRound, Mail, Copy, Check, Webhook } from 'lucide-svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import PasswordPromptModal from '$lib/components/PasswordPromptModal.svelte';
-	import MobileTabBar from '$lib/components/MobileTabBar.svelte';
+	import PageFrame from '$lib/components/PageFrame.svelte';
+	import Section from '$lib/components/Section.svelte';
+	import { shortDate } from '$lib/format';
 	import { api, ApiError, type InviteResult } from '$lib/api';
-
-	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			const target = e.target as Element;
-			if (!target.closest('input, textarea, [contenteditable]')) {
-				void goto('/settings');
-			}
-		}
-	}
 
 	interface AdminUser {
 		id: number;
@@ -279,43 +272,22 @@
 	<title>User Management — Crapnote</title>
 </svelte:head>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if authorized}
-<div class="admin-page">
-	<a href="/" class="wordmark">Crapnote<span class="wordmark-dot" aria-hidden="true"></span></a>
-	<!-- Mobile page title (outside scrollable inner so it stays fixed at top) -->
-	<div class="mob-page-title-row">
-		<a href="/settings" class="mob-back-btn" aria-label="Back to settings">
-			<ChevronLeft size={22} />
-		</a>
-		<h1 class="mob-page-title">User management<span class="accent-dot">.</span></h1>
-	</div>
-	<div class="admin-inner">
-		<header class="page-header">
-			<a href="/settings" class="back-btn" title="Back to settings" aria-label="Back to settings">
-				<ChevronLeft size={20} />
-			</a>
-			<h1 class="page-title">User management<span class="accent-dot" aria-hidden="true">.</span></h1>
-		</header>
-
-		<!-- Create user -->
-		<section class="section first-section">
-			<div class="section-label">
-				<h2>Create user</h2>
-				<p>Add someone to this Crapnote instance.</p>
-			</div>
-			<div class="section-body">
+<PageFrame title="User management" tab="settings" back={{ href: '/settings', label: 'Back to settings' }}>
+	<div class="admin">
+		<div class="sections">
+			<Section id="create-user" title="Create user">
+				{#snippet hint()}Add someone to this Crapnote instance.{/snippet}
 				{#if createError}
-					<p role="alert" class="msg-error">{createError}</p>
+					<p role="alert" class="ui-message ui-message-error">{createError}</p>
 				{/if}
 
 				<fieldset class="mode-toggle" aria-label="How to create this user">
-					<label class="radio-label">
+					<label class="check">
 						<input type="radio" name="create-mode" value="password" bind:group={createMode} />
 						Set password now
 					</label>
-					<label class="radio-label">
+					<label class="check">
 						<input type="radio" name="create-mode" value="invite" bind:group={createMode} />
 						Send setup link
 					</label>
@@ -328,7 +300,9 @@
 							placeholder="Username"
 							bind:value={newUsername}
 							oninput={() => clearInvalid('username')}
-							class="field-input {invalidUsername ? 'field-invalid' : ''}"
+							aria-label="Username"
+							aria-invalid={invalidUsername || undefined}
+							class={['ui-input', { 'field-invalid': invalidUsername }]}
 						/>
 						{#if createMode === 'password'}
 							<PasswordInput
@@ -349,14 +323,14 @@
 							/>
 						{/if}
 					</div>
-					<label class="admin-toggle-row">
-						<span class="admin-toggle-text">Make admin</span>
-						<input type="checkbox" bind:checked={newIsAdmin} class="admin-toggle-input" />
+					<label class="check">
+						<input type="checkbox" bind:checked={newIsAdmin} />
+						Make admin
 					</label>
-					<div class="form-actions">
+					<div>
 						<button
 							type="submit"
-							class="btn-primary"
+							class="ui-btn ui-btn-primary"
 							title={createMode === 'invite' ? 'Send setup link' : 'Create user'}
 							aria-label={createMode === 'invite' ? 'Send setup link' : 'Create user'}
 						>
@@ -370,14 +344,14 @@
 				</form>
 
 				{#if lastInvite}
-					<div class="invite-result" role="status">
-						<p class="invite-msg">
+					<div class="ui-message invite-result" role="status">
+						<p>
 							Setup link for <strong>{lastInvite.user.username}</strong> — share this with them.
 							Expires {new Date(lastInvite.expires_at).toLocaleString()}.
 						</p>
 						<div class="invite-url">
-							<code>{lastInvite.setup_url}</code>
-							<button type="button" class="copy-btn" onclick={copySetupURL} aria-label="Copy setup link">
+							<code class="ui-code">{lastInvite.setup_url}</code>
+							<button type="button" class="ui-btn" onclick={copySetupURL} aria-label="Copy setup link">
 								{#if copied}
 									<Check size={13} /> Copied
 								{:else}
@@ -385,26 +359,20 @@
 								{/if}
 							</button>
 						</div>
-						<button type="button" class="dismiss-btn" onclick={() => (lastInvite = null)}>
+						<button type="button" class="ui-btn" onclick={() => (lastInvite = null)}>
 							Dismiss
 						</button>
 					</div>
 				{/if}
-			</div>
-		</section>
+			</Section>
 
-		<!-- Users table -->
-		<section class="section">
-			<div class="section-label">
-				<h2>Users</h2>
-				<p>Everyone with access to this instance.</p>
-			</div>
-			<div class="section-body">
+			<Section id="users" title="Users">
+				{#snippet hint()}Everyone with access to this instance.{/snippet}
 				{#if loading}
-					<p class="loading-msg">Loading…</p>
+					<p class="ui-hint">Loading…</p>
 				{:else}
 					<!-- Desktop table -->
-					<table class="users-table desk-table">
+					<table class="ui-table desk-table">
 						<thead>
 							<tr>
 								<th>Username</th>
@@ -423,23 +391,23 @@
 									<td class="col-status">
 										{#if user.active_cooldowns}
 											<span
-												class="status-pill cooldown-pill"
+												class="ui-pill ui-pill-warn"
 												title={cooldownTitle(user.active_cooldowns)}
 											>Cooling down ({user.active_cooldowns})</span>
 										{/if}
 										{#if user.locked}
-											<span class="status-pill locked-pill">Locked</span>
+											<span class="ui-pill ui-pill-danger">Locked</span>
 										{:else if user.pending_setup}
-											<span class="status-pill pending-pill">Pending</span>
+											<span class="ui-pill ui-pill-accent">Pending</span>
 										{:else}
-											<span class="status-pill active-pill">Active</span>
+											<span class="ui-pill">Active</span>
 										{/if}
 									</td>
 									<td class="col-api">
 										{#if user.is_admin}
-											<span class="muted">Always</span>
+											<span>Always</span>
 										{:else}
-											<label class="toggle-label">
+											<label class="check">
 												<input
 													type="checkbox"
 													checked={user.api_tokens_enabled}
@@ -449,10 +417,10 @@
 											</label>
 										{/if}
 									</td>
-									<td class="col-date">{new Date(user.created_at).toLocaleDateString()}</td>
+									<td class="col-date">{shortDate(user.created_at)}</td>
 									<td class="col-actions">
 										<button
-											class="icon-btn icon-key"
+											class="ui-icon-btn"
 											onclick={() => openPasswordModal(user)}
 											title="Set password for {user.username}"
 											aria-label="Set password for {user.username}"
@@ -460,7 +428,7 @@
 											<KeyRound size={14} />
 										</button>
 										<button
-											class="icon-btn icon-mail"
+											class="ui-icon-btn"
 											onclick={() => resendInvite(user)}
 											title="Send {user.pending_setup ? 'a new' : 'a'} setup link to {user.username}"
 											aria-label="Send setup link to {user.username}"
@@ -471,7 +439,7 @@
 										     yourself is not. -->
 										{#if user.active_cooldowns}
 											<button
-												class="icon-btn icon-cooldown"
+												class="ui-icon-btn"
 												onclick={() => clearCooldowns(user)}
 												title={`Clear cool-down for ${user.username}`}
 												aria-label={`Clear cool-down for ${user.username}`}
@@ -481,7 +449,7 @@
 										{/if}
 										{#if user.id !== auth.user?.id}
 											<button
-												class="icon-btn icon-lock"
+												class="ui-icon-btn"
 												onclick={() => toggleLock(user)}
 												title={lockLabel(user)}
 												aria-label={lockLabel(user)}
@@ -493,7 +461,7 @@
 												{/if}
 											</button>
 											<button
-												class="icon-btn icon-delete"
+												class="ui-icon-btn ui-icon-btn-danger"
 												onclick={() => deleteUser(user.id)}
 												title="Delete user"
 												aria-label="Delete user"
@@ -522,22 +490,22 @@
 											<span class="mob-user-name">{user.username}</span>
 											{#if user.active_cooldowns}
 												<span
-													class="mob-status-pill mob-status-cooldown"
+													class="ui-pill ui-pill-warn"
 													title={cooldownTitle(user.active_cooldowns)}
 												>Cooling down ({user.active_cooldowns})</span>
 											{/if}
 											{#if user.locked}
-												<span class="mob-status-pill mob-status-locked">Locked</span>
+												<span class="ui-pill ui-pill-danger">Locked</span>
 											{:else if user.pending_setup}
-												<span class="mob-status-pill mob-status-invited">Invited</span>
+												<span class="ui-pill ui-pill-accent">Invited</span>
 											{:else}
-												<span class="mob-status-pill mob-status-active">Active</span>
+												<span class="ui-pill">Active</span>
 											{/if}
 										</div>
 										<span class="mob-user-sub">
 											{user.is_admin ? 'Admin' : 'User'}
 											· {user.is_admin ? 'Always' : (user.api_tokens_enabled ? 'API on' : '—')}
-											· {new Date(user.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+											· {shortDate(user.created_at)}
 										</span>
 									</div>
 									<ChevronRight size={16} class="mob-user-chevron" aria-hidden="true" />
@@ -574,11 +542,10 @@
 						{/each}
 					</ul>
 				{/if}
-			</div>
-		</section>
+			</Section>
+		</div>
 	</div>
-	<MobileTabBar activeTab="settings" />
-</div>
+</PageFrame>
 
 <PasswordPromptModal
 	open={passwordModalUser != null}
@@ -591,631 +558,99 @@
 {/if}
 
 <style>
-	.admin-page {
-		height: 100dvh;
-		overflow-y: auto;
-		background: var(--bg);
-		font-family: var(--sans);
-	}
+	.admin { flex: 1; min-height: 0; overflow-y: auto; padding: 0 1.25rem; }
+	.sections { max-width: 62rem; }
 
-	.admin-inner {
-		max-width: 1040px;
-		margin: 0 auto;
-		padding: 0 3rem;
-	}
-
-	.page-header {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		/* 3.5rem top clears the fixed .wordmark (top: 1.25rem, ~1.5rem tall)
-		   so the page title doesn't overlap it on narrow desktop widths. */
-		padding: 3.5rem 0 1.5rem;
-		border-bottom: 1px solid var(--border);
-	}
-
-	.back-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 0.25rem;
-		color: var(--text-3);
-		text-decoration: none;
-		flex-shrink: 0;
-	}
-	.back-btn:hover { color: var(--text); }
-
-	.page-title {
-		font-family: var(--serif);
-		font-weight: 700;
-		font-size: 2.125rem;
-		letter-spacing: -0.04em;
-		line-height: 1;
-		color: var(--text);
-		margin: 0;
-		flex: 1;
-	}
-	.accent-dot { color: var(--accent); }
-
-	.wordmark {
-		position: fixed;
-		top: 1.25rem;
-		left: 1.25rem;
-		z-index: 10;
-		font-family: var(--serif);
-		font-weight: 800;
-		font-size: 1.5rem;
-		letter-spacing: -0.04em;
-		line-height: 1;
-		color: var(--text);
-		text-decoration: none;
+	.mode-toggle { display: flex; gap: 1.25rem; margin: 0 0 1rem; padding: 0; border: none; }
+	.check {
 		display: inline-flex;
-		align-items: baseline;
-	}
-	.wordmark:hover { opacity: 0.8; }
-	.wordmark-dot {
-		display: inline-block;
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: var(--accent);
-		margin-left: 3px;
-		margin-bottom: 1px;
-	}
-
-	.section {
-		display: grid;
-		grid-template-columns: 220px 1fr;
-		gap: 2.5rem;
-		padding: 2.25rem 0;
-		border-top: 1px solid var(--border);
-	}
-	.first-section { border-top: none; }
-
-	.section-label h2 {
-		font-family: var(--serif);
-		font-weight: 600;
-		font-size: 1.375rem;
-		letter-spacing: -0.02em;
-		line-height: 1.1;
-		color: var(--text);
-		margin: 0 0 0.375rem;
-	}
-	.section-label p {
-		font-size: 0.8125rem;
-		color: var(--text-3);
-		line-height: 1.5;
-		margin: 0;
-	}
-
-	.section-body { min-width: 0; }
-
-	.msg-error {
-		color: var(--danger);
-		font-size: 0.8125rem;
-		padding: 0.4rem 0.625rem;
-		background: var(--danger-bg);
-		border: 1px solid var(--danger-bd);
-		margin: 0 0 0.75rem;
-		font-family: var(--sans);
-	}
-
-	.mode-toggle {
-		display: flex;
-		gap: 1.25rem;
-		border: none;
-		padding: 0;
-		margin: 0 0 0.875rem;
+		align-items: center;
+		gap: 0.4375rem;
 		font-size: 0.8125rem;
 		color: var(--text-2);
-	}
-	.radio-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.375rem;
 		cursor: pointer;
 	}
+	.check input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--accent); cursor: pointer; }
 
-	.create-form { display: flex; flex-direction: column; gap: 0.625rem; }
-	.fields-row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
+	.create-form { display: flex; flex-direction: column; gap: 0.875rem; }
+	.fields-row { display: grid; grid-template-columns: repeat(3, minmax(0, 15rem)); gap: 0.625rem; }
+	.ui-message + .mode-toggle { margin-top: 1rem; }
 
-	/* Desktop only: constrain the create-user form to match the settings
-	   change-password form width (320px) so the two forms feel consistent. */
+	.invite-result { flex-direction: column; align-items: flex-start; margin-top: 1.25rem; border-color: var(--accent); background: var(--accent-lt); }
+	.invite-result p { margin: 0; }
+	.invite-url { display: flex; align-items: center; gap: 0.5rem; }
+	.invite-url code { word-break: break-all; }
+
+	.locked-row td { color: var(--text-3); }
+	.col-username { font-weight: 600; color: var(--text); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+	.col-actions { width: 1px; }
+	.col-actions .ui-icon-btn { vertical-align: middle; }
+
 	@media (min-width: 641px) {
-		.create-form { max-width: 320px; }
+		.mob-user-list { display: none; }
 	}
-	.form-actions {
-		display: flex;
-		gap: 0.75rem;
-		align-items: center;
-	}
-
-	.field-input {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		background: var(--bg);
-		color: var(--text);
-		outline: none;
-	}
-	.field-input:focus { border-color: var(--accent); }
-	.field-input.field-invalid {
-		border-color: var(--danger);
-		border-width: 2px;
-		background: var(--danger-bg);
-	}
-
-	/* Override PasswordInput inside the create form to match field-input sizing */
-	.fields-row :global(.pw-wrap) { width: 100%; }
-	.fields-row :global(.pw-wrap input) {
-		font-size: 0.875rem;
-		padding: 0.4rem 2rem 0.4rem 0.625rem;
-		border-radius: 0;
-		box-sizing: border-box;
-	}
-
-	.admin-toggle-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		font-size: 0.875rem;
-		color: var(--text-2);
-		cursor: pointer;
-		font-family: var(--sans);
-	}
-	.admin-toggle-input {
-		width: 16px;
-		height: 16px;
-		cursor: pointer;
-		flex-shrink: 0;
-	}
-
-	.btn-primary {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.375rem;
-		padding: 0.4rem 0.875rem;
-		background: var(--accent);
-		color: white;
-		border: none;
-		cursor: pointer;
-		font-size: 0.875rem;
-		font-family: var(--sans);
-		white-space: nowrap;
-	}
-	.btn-primary:hover { background: var(--accent-dk); }
-
-	.invite-result {
-		margin-top: 1rem;
-		padding: 0.75rem 0.875rem;
-		border: 1px solid var(--accent);
-		background: var(--accent-lt);
-		font-size: 0.875rem;
-	}
-	.invite-msg { margin: 0 0 0.5rem; }
-
-	.invite-url {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.375rem 0.5rem;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		overflow: auto;
-	}
-	.invite-url code {
-		flex: 1;
-		word-break: break-all;
-		font-size: 0.8125rem;
-		font-family: var(--mono);
-	}
-
-	.copy-btn, .dismiss-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding: 0.25rem 0.5rem;
-		border: 1px solid var(--border-md);
-		background: var(--bg);
-		color: var(--text-2);
-		font-size: 0.75rem;
-		font-family: var(--sans);
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.copy-btn:hover, .dismiss-btn:hover { background: var(--bg-hover); color: var(--text); }
-	.dismiss-btn { margin-top: 0.5rem; }
-
-	.loading-msg { font-size: 0.875rem; color: var(--text-3); margin: 0; }
-
-	.users-table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 0.8125rem;
-	}
-
-	.users-table th {
-		text-align: left;
-		padding: 0.3rem 0.5rem;
-		font-size: 0.6875rem;
-		font-weight: 600;
-		color: var(--text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		border-bottom: 1px solid var(--border-md);
-		white-space: nowrap;
-	}
-	.users-table td {
-		padding: 0.5rem 0.5rem;
-		border-bottom: 1px solid var(--border);
-		color: var(--text);
-		vertical-align: middle;
-		white-space: nowrap;
-	}
-
-	.locked-row td { opacity: 0.65; }
-
-	.col-username { font-family: var(--serif); font-size: 0.9375rem; font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-	.col-role { color: var(--text-3); }
-	.col-date { color: var(--text-3); font-size: 0.8125rem; }
-	.col-actions { white-space: nowrap; }
-
-	.status-pill {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		font-size: 0.6875rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-	.cooldown-pill { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
-	.locked-pill { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
-	.active-pill { background: var(--bg-hover); color: var(--text-3); border: 1px solid var(--border); }
-	.pending-pill { background: var(--accent-lt); color: var(--accent-tx); border: 1px solid var(--accent); }
-
-	.toggle-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.375rem;
-		font-size: 0.8125rem;
-		color: var(--text-2);
-		cursor: pointer;
-	}
-
-	.muted { font-size: 0.8125rem; color: var(--text-4); }
-
-	.col-actions { display: flex; gap: 0.125rem; align-items: center; }
-
-	.icon-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.875rem;
-		height: 1.875rem;
-		border: none;
-		cursor: pointer;
-		background: transparent;
-		color: var(--text-3);
-	}
-	.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
-	.icon-key { color: var(--accent); }
-	.icon-key:hover { background: var(--accent-lt); color: var(--accent-dk); }
-	.icon-delete { color: var(--danger); }
-	.icon-delete:hover { background: var(--danger-bg); }
-
-	/* ── Mobile-only elements (hidden on desktop) ── */
-	.mob-page-title-row,
-	.mob-user-list { display: none; }
-
 	@media (max-width: 640px) {
-		.admin-page { display: flex; flex-direction: column; overflow: hidden; }
-		.admin-inner { width: 100%; max-width: none; padding: 0; padding-bottom: 80px; flex: 1; overflow-y: scroll; }
+		.desk-table { display: none; }
+		.fields-row { grid-template-columns: 1fr; }
+		.create-form .ui-btn { width: 100%; }
+		.check { min-height: 2.75rem; font-size: 0.9375rem; }
+		.check input { width: 1.25rem; height: 1.25rem; }
+		.invite-url { flex-wrap: wrap; }
 
-		/* Hide desktop-only elements */
-		.wordmark, .page-header { display: none !important; }
-		.desk-table { display: none !important; }
-
-		/* Mobile page title */
-		.mob-page-title-row {
-			display: flex;
-			align-items: center;
-			gap: 0.25rem;
-			padding: calc(env(safe-area-inset-top, 0px) + 14px) 20px 12px;
-			background: var(--bg-alt);
-			flex-shrink: 0;
-		}
-		.mob-back-btn {
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			width: 36px;
-			height: 36px;
-			color: var(--text-3);
-			text-decoration: none;
-			flex-shrink: 0;
-			margin-left: -8px;
-			margin-right: 2px;
-		}
-		.mob-back-btn:hover { color: var(--text); }
-		.mob-page-title {
-			font-family: var(--serif);
-			font-weight: 700;
-			font-size: 26px;
-			line-height: 1;
-			color: var(--text);
-			margin: 0;
-		}
-
-		/* Match settings exactly: section has 16px horizontal padding,
-		   section-body fills the section as a rounded card. */
-		.section {
-			width: 100%;
-			max-width: none;
-			grid-template-columns: 1fr;
-			gap: 0;
-			padding: 14px 16px 12px;
-			box-sizing: border-box;
-		}
-		.first-section { padding-top: 14px; border-top: none; }
-
-		.section-label p { display: none; }
-		.section-label h2 {
-			font-size: 13px;
-			font-weight: 600;
-			text-transform: uppercase;
-			letter-spacing: 0.06em;
-			color: var(--text-3);
-			margin-bottom: 6px;
-			font-family: var(--sans);
-		}
-
-		.section-body {
-			width: 100%;
-			max-width: none;
-			background: var(--bg-alt);
-			border-radius: 14px;
-			padding: 2px 0;
-			overflow: hidden;
-			box-sizing: border-box;
-		}
-
-		/* Create form: flat rows inside card */
-		.create-form { padding: 0; }
-		.fields-row { gap: 0; }
-		.fields-row .field-input {
-			border: none !important;
-			border-bottom: 1px solid var(--border) !important;
-			border-radius: 0 !important;
-			background: transparent !important;
-			-webkit-appearance: none;
-			appearance: none;
-			padding: 14px 16px;
-			font-size: 16px;
-			width: 100%;
-			box-sizing: border-box;
-			outline: none;
-		}
-		/* Validation override has to live inside the admin component so it
-		   beats the .fields-row .field-input rule above on specificity — the
-		   global app.html rule is one class less specific and was losing. */
-		.fields-row .field-input.field-invalid {
-			border-bottom: 2px solid var(--danger) !important;
-			background: var(--danger-bg) !important;
-		}
-		.fields-row :global(.pw-wrap-invalid) {
-			border-bottom: 2px solid var(--danger) !important;
-			background: var(--danger-bg) !important;
-		}
-		/* PasswordInput inside create form: flat rows */
-		.fields-row :global(.pw-wrap) { width: 100%; border-bottom: 1px solid var(--border); }
-		.fields-row :global(.pw-wrap input) {
-			border: none !important;
-			border-radius: 0 !important;
-			background: transparent !important;
-			-webkit-appearance: none;
-			appearance: none;
-			padding: 14px 2.75rem 14px 16px;
-			font-size: 16px;
-			width: 100%;
-			box-sizing: border-box;
-			outline: none;
-		}
-		.fields-row :global(.pw-wrap .toggle) { right: 12px; }
-
-		.form-actions {
-			flex-direction: column;
-			align-items: stretch;
-			gap: 0;
-			padding: 0;
-		}
-		.btn-primary {
-			margin: 12px 16px;
-			width: calc(100% - 32px);
-			justify-content: center;
-			box-sizing: border-box;
-			padding: 13px 16px;
-			border-radius: 10px;
-			font-size: 16px;
-		}
-
-		/* Admin toggle row: full-width card row matching the settings dark-mode toggle */
-		.admin-toggle-row {
-			display: flex;
-			justify-content: space-between;
-			align-items: center;
-			padding: 14px 16px;
-			min-height: 48px;
-			font-size: 16px;
-			color: var(--text);
-			border-top: 1px solid var(--border);
-			box-sizing: border-box;
-		}
-		.admin-toggle-input { width: 20px; height: 20px; }
-
-		/* Segmented radio control for mode-toggle */
-		.mode-toggle {
-			display: flex;
-			gap: 0;
-			border: none;
-			border-bottom: 1px solid var(--border);
-			border-radius: 0;
-			overflow: hidden;
-			padding: 0;
-			margin: 0;
-		}
-		.radio-label {
-			flex: 1;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			padding: 12px 8px;
-			font-size: 13px;
-			cursor: pointer;
-			background: none;
-			border-right: 1px solid var(--border);
-			text-align: center;
-			color: var(--text-2);
-		}
-		.radio-label:last-child { border-right: none; }
-		.radio-label:has(input:checked) {
-			background: var(--accent);
-			color: white;
-			font-weight: 600;
-		}
-		.radio-label input { display: none; }
-
-		/* Mobile user list — fills the section-body card; no inner card */
-		.mob-user-list {
-			display: flex;
-			flex-direction: column;
-			list-style: none;
-			margin: 0;
-			padding: 0;
-			background: transparent;
-			border-radius: 0;
-			overflow: hidden;
-		}
-		.mob-user-item {
-			border-bottom: 1px solid var(--border);
-		}
-		.mob-user-item:last-child { border-bottom: none; }
+		.mob-user-list { list-style: none; margin: 0 -1.25rem; padding: 0; border-top: 1px solid var(--border); }
+		.mob-user-item { border-bottom: 1px solid var(--border); }
 		.mob-user-row {
+			box-sizing: border-box;
+			width: 100%;
+			min-height: 4rem;
 			display: flex;
 			align-items: center;
-			gap: 12px;
-			padding: 12px 16px;
-			width: 100%;
-			background: none;
+			gap: 0.75rem;
+			padding: 0.75rem 1.25rem;
 			border: none;
-			cursor: pointer;
+			background: none;
+			color: var(--text);
+			font-family: var(--sans);
 			text-align: left;
-			min-height: 64px;
-			box-sizing: border-box;
+			cursor: pointer;
 		}
 		.mob-user-avatar {
-			width: 40px;
-			height: 40px;
-			border-radius: 50%;
-			background: var(--bg-hover);
-			color: var(--text-2);
+			width: 2.5rem;
+			height: 2.5rem;
+			flex-shrink: 0;
 			display: flex;
 			align-items: center;
 			justify-content: center;
+			border-radius: var(--radius-round);
+			background: var(--bg-select);
+			color: var(--text-2);
 			font-family: var(--serif);
 			font-weight: 700;
-			font-size: 18px;
-			flex-shrink: 0;
+			font-size: 1.125rem;
 		}
-		.mob-user-info {
-			flex: 1;
-			min-width: 0;
-			display: flex;
-			flex-direction: column;
-			gap: 2px;
-		}
-		.mob-user-name-row {
-			display: flex;
-			align-items: center;
-			gap: 6px;
-			flex-wrap: nowrap;
-		}
-		.mob-user-name {
-			font-family: var(--sans);
-			font-weight: 600;
-			font-size: 15px;
-			color: var(--text);
-		}
-		.mob-status-pill {
-			font-size: 10px;
-			font-weight: 700;
-			text-transform: uppercase;
-			letter-spacing: 0.06em;
-			padding: 2px 7px;
-			border-radius: 999px;
-			flex-shrink: 0;
-		}
-		.mob-status-active { background: var(--bg-hover); color: var(--text-3); }
-		.mob-status-invited { background: var(--accent-lt); color: var(--accent); border: 1px solid var(--accent); }
-		.mob-status-cooldown { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
-		.mob-status-locked { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-bd); }
-		.mob-user-sub {
-			font-size: 12px;
-			color: var(--text-3);
-			font-family: var(--sans);
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
-		}
-		.mob-user-actions {
-			display: flex;
-			flex-direction: column;
-			background: var(--bg);
-			border-top: 1px solid var(--border);
-		}
+		.mob-user-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+		.mob-user-name-row { display: flex; align-items: center; gap: 0.375rem; }
+		.mob-user-name { font-weight: 600; font-size: 0.9375rem; }
+		.mob-user-sub { font-size: 0.78125rem; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.mob-user-actions { background: var(--bg-alt); border-top: 1px solid var(--border); }
 		.mob-user-action-btn {
+			width: 100%;
+			min-height: 3rem;
 			display: flex;
 			align-items: center;
-			gap: 10px;
-			padding: 13px 20px;
-			background: none;
+			gap: 0.625rem;
+			padding: 0 1.25rem;
 			border: none;
-			border-bottom: 1px solid var(--border);
-			font-size: 15px;
-			font-family: var(--sans);
+			background: none;
 			color: var(--text);
-			cursor: pointer;
+			font-family: var(--sans);
+			font-size: 0.9375rem;
 			text-align: left;
-			min-height: 48px;
-			box-sizing: border-box;
+			cursor: pointer;
 		}
-		.mob-user-action-btn:last-child { border-bottom: none; }
-		.mob-user-action-btn:hover { background: var(--bg-hover); }
+		.mob-user-action-btn + .mob-user-action-btn { border-top: 1px solid var(--border); }
 		.mob-user-action-danger { color: var(--danger); }
-
-		:global(.mob-user-chevron) {
-			color: var(--text-4);
-			flex-shrink: 0;
-			transition: transform 200ms;
-		}
-		.mob-user-expanded :global(.mob-user-chevron) {
-			transform: rotate(90deg);
-		}
-
-		/* Invite result */
-		.invite-result { font-size: 0.8125rem; }
-		.invite-url { flex-wrap: wrap; }
-	}
-
-	@media (min-width: 641px) {
-		.mob-page-title-row,
-		.mob-user-list { display: none !important; }
+		:global(.mob-user-chevron) { flex-shrink: 0; color: var(--text-4); transition: transform 200ms; }
+		.mob-user-expanded :global(.mob-user-chevron) { transform: rotate(90deg); }
 	}
 </style>

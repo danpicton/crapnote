@@ -530,7 +530,7 @@
 	onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) editorFocused = false; }}
 >
 	{#if visibleError}
-		<div class="offline-write-error" role="alert">
+		<div class="ui-message ui-message-error ui-banner" role="alert">
 			<span>{visibleError}</span>
 			<button onclick={() => { offlineWriteError = null; actionError = null; }} aria-label="Dismiss">
 				<X size={14} />
@@ -550,9 +550,9 @@
 			<button class={['tb-btn', { 'tb-btn-active': activeFormats.link }]} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
 			{#if showLinkDialog}
 				<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
-				<div class="link-dialog" role="dialog" aria-label="Insert link">
-					<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
-					<button class="link-dialog-btn" onclick={applyLink}>Apply</button>
+				<div class="link-dialog ui-popover" role="dialog" aria-label="Insert link">
+					<input class="ui-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
+					<button class="ui-btn ui-btn-primary" onclick={applyLink}>Apply</button>
 				</div>
 			{/if}
 		</div>
@@ -623,13 +623,13 @@
 				{#if noteTags.length > 0}<span class="tb-tag-count">{noteTags.length}</span>{/if}
 			</button>
 			{#if showTagPopover}
-				<div class="tag-popover">
-					<p class="popover-label">Tags</p>
+				<div class="tag-popover ui-popover">
+					<p class="popover-label ui-label">Tags</p>
 					{#each visibleTags as tag (tag.id)}
 						{const c = $derived(tagColor(tag))}
 						<label class="popover-item">
 							<input type="checkbox" checked={!!noteTags.find(t => t.id === tag.id)} onchange={() => toggleTag(tag)} />
-							<span class="popover-tag-dot" style="background:{c.text}"></span>
+							<span class="popover-tag-dot" style="background:color-mix(in srgb, {c.text} 50%, {c.bg})"></span>
 							{tag.name}
 						</label>
 					{/each}
@@ -644,8 +644,7 @@
 		{#if noteTags.length > 0}
 			<div class="note-tags-chips desk-only">
 				{#each noteTags as tag (tag.id)}
-					{const c = $derived(tagColor(tag))}
-					<span class="note-tag-chip" style="--tag-bg:{c.bg};--tag-text:{c.text}">
+					<span class="note-tag-chip">
 						<TagIcon size={9} />{tag.name}
 					</span>
 				{/each}
@@ -726,17 +725,17 @@
 	{#if showLinkDialog}
 		<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
 		<div class="mob-link-dialog" role="dialog" aria-label="Insert link">
-			<input class="mob-link-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
-			<button class="mob-link-btn" onclick={applyLink}>Apply</button>
+			<input class="ui-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
+			<button class="ui-btn ui-btn-primary" onclick={applyLink}>Apply</button>
 		</div>
 	{/if}
 
 	<!-- ── Mobile action sheet (⋯ menu) ─────────────────── -->
 	{#if showActionSheet}
-		<div class="mob-sheet-backdrop" onclick={() => (showActionSheet = false)} role="presentation"></div>
+		<div class="ui-scrim" onclick={() => (showActionSheet = false)} role="presentation"></div>
 		<div class="mob-sheet" role="dialog" aria-label="Note actions">
 			<div class="mob-sheet-handle" aria-hidden="true"></div>
-			<p class="mob-sheet-title">Note actions</p>
+			<p class="ui-heading mob-sheet-title">Note actions</p>
 			<button class="mob-sheet-row" onclick={() => { mobToggleStar(); showActionSheet = false; }}>
 				<Star size={18} aria-hidden="true" />
 				<span>{note.starred ? 'Unstar' : 'Star'}</span>
@@ -770,10 +769,10 @@
 
 	<!-- ── Mobile tag sheet ──────────────────────────────── -->
 	{#if showTagSheet}
-		<div class="mob-sheet-backdrop" onclick={() => (showTagSheet = false)} role="presentation"></div>
+		<div class="ui-scrim" onclick={() => (showTagSheet = false)} role="presentation"></div>
 		<div class="mob-sheet" role="dialog" aria-label="Tags">
 			<div class="mob-sheet-handle" aria-hidden="true"></div>
-			<p class="mob-sheet-title">Tags</p>
+			<p class="ui-heading mob-sheet-title">Tags</p>
 			<div class="mob-tag-sheet-body">
 				<!-- Current tags -->
 				{#if noteTags.length > 0}
@@ -790,7 +789,7 @@
 				{/if}
 				<!-- Suggested tags -->
 				{#if visibleTags.filter(t => !noteTags.find(n => n.id === t.id)).length > 0}
-					<p class="mob-tag-section-label">SUGGESTED</p>
+					<p class="ui-label mob-tag-section-label">Suggested</p>
 					<div class="mob-tag-suggested-row">
 						{#each visibleTags.filter(t => !noteTags.find(n => n.id === t.id)) as tag (tag.id)}
 							<button class="mob-tag-suggested-chip" onclick={() => toggleTag(tag)}>
@@ -812,7 +811,7 @@
 	{/if}
 </div>
 {:else}
-<div class="loading">Loading…</div>
+<div class="ui-empty"><p>Loading…</p></div>
 {/if}
 
 <style>
@@ -823,43 +822,17 @@
 		background: var(--bg);
 	}
 
-	/* Full-width so a refused offline save cannot be missed. */
-	.offline-write-error {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		background: #fee2e2;
-		color: #991b1b;
-		border-bottom: 1px solid #fecaca;
-		font-size: 0.8rem;
-	}
 
-	.offline-write-error button {
-		margin-left: auto;
-		background: none;
-		border: none;
-		color: inherit;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-	}
 
-	.loading {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 100dvh;
-		color: var(--text-4);
-		font-size: 0.875rem;
-	}
 
 	/* ─── Toolbar ──────────────────────────────── */
 	.toolbar {
 		display: flex;
 		align-items: center;
-		gap: 0.125rem;
-		padding: 0.375rem 0.75rem;
+		gap: 2px;
+		min-height: 2.75rem;
+		box-sizing: border-box;
+		padding: 0.3125rem 1rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--bg-toolbar);
 		flex-shrink: 0;
@@ -872,22 +845,20 @@
 		padding: 0;
 		background: none;
 		border: 1px solid transparent;
-		border-radius: 0.25rem;
+		border-radius: var(--radius);
 		cursor: pointer;
-		color: var(--text-2);
+		color: var(--text-3);
 		display: flex;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
 	}
-	.tb-btn:hover { background: var(--border); border-color: var(--border-md); }
-	.tb-btn:active { background: var(--bg-active); border-color: var(--border-hi); }
+	.tb-btn:hover { background: var(--bg-hover); color: var(--text); }
 	.tb-btn-active,
 	.tb-btn-active:hover {
 		color: var(--accent-tx);
 		background: var(--accent-lt);
 		border-color: var(--accent);
-		box-shadow: inset 0 0 0 0.5px var(--accent);
 	}
 
 	.tb-sep {
@@ -898,8 +869,8 @@
 		flex-shrink: 0;
 	}
 	.tb-spacer { flex: 1; }
-	.save-status { font-size: 0.75rem; color: var(--text-4); white-space: nowrap; }
-	.tb-lock-on { color: var(--accent) !important; }
+	.save-status { font-size: 0.75rem; color: var(--text-3); white-space: nowrap; }
+	.tb-lock-on { color: var(--accent-tx) !important; }
 
 	.link-btn-wrap {
 		position: relative;
@@ -916,47 +887,19 @@
 		position: absolute;
 		top: calc(100% + 4px);
 		left: 0;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		border-radius: 0.5rem;
-		box-shadow: var(--shadow);
-		padding: 0.4rem;
+		padding: 0.375rem;
 		display: flex;
 		gap: 0.25rem;
 		z-index: 50;
-		min-width: 14rem;
+		min-width: 18rem;
 	}
 
-	.link-dialog-input {
-		flex: 1;
-		border: 1px solid var(--border-md);
-		border-radius: 0.25rem;
-		padding: 0.25rem 0.4rem;
-		font-size: 0.8rem;
-		outline: none;
-		min-width: 0;
-		background: var(--bg);
-		color: var(--text);
-	}
-	.link-dialog-input:focus { border-color: var(--accent); }
 
-	.link-dialog-btn {
-		background: var(--accent);
-		color: white;
-		border: none;
-		border-radius: 0.25rem;
-		padding: 0.25rem 0.6rem;
-		font-size: 0.8rem;
-		cursor: pointer;
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-	.link-dialog-btn:hover { background: var(--accent-dk); }
 
 	/* ─── Editor header ────────────────────────── */
 	.editor-header {
 		position: relative;
-		padding: 0.45rem 5rem 0.45rem 1rem;
+		padding: 1.25rem 5rem 0.625rem 2rem;
 		border-bottom: 1px solid var(--border);
 		flex-shrink: 0;
 	}
@@ -965,37 +908,39 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.25rem;
-		margin-bottom: 0.3rem;
+		margin-top: 0.375rem;
 	}
 
 	.note-tag-chip {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.2rem;
-		padding: 0.1rem 0.45rem;
-		background: var(--tag-bg, #e0e7ff);
-		color: var(--tag-text, #4338ca);
-		border-radius: 999px;
-		font-size: 0.7rem;
-		font-weight: 500;
+		gap: 0.25rem;
+		padding: 0.0625rem 0.5rem;
+		border: 1px solid var(--border-md);
+		border-radius: var(--radius-round);
+		background: var(--bg-hover);
+		color: var(--text-2);
+		font-size: 0.75rem;
 	}
 
 	.title-input {
 		width: 100%;
-		font-size: 1.25rem;
-		font-weight: 600;
 		border: none;
 		outline: none;
 		padding: 0;
 		background: transparent;
-		font-family: system-ui, -apple-system, sans-serif;
 		color: var(--text);
+		font-family: var(--serif);
+		font-size: var(--title-size);
+		font-weight: var(--prose-heading-weight);
+		letter-spacing: var(--prose-heading-track);
+		line-height: 1.25;
 	}
 
 	/* ─── Tag popover ──────────────────────────── */
 	.tag-popover-wrap {
 		position: absolute;
-		top: 0.45rem;
+		top: 1.375rem;
 		right: 1rem;
 	}
 
@@ -1008,21 +953,21 @@
 		height: 32px;
 		padding: 0 0.45rem;
 		background: transparent;
-		color: var(--text-4);
-		border-radius: 999px;
+		color: var(--text-3);
+		border-radius: var(--radius-round);
 		font-size: 0.7rem;
 		font-weight: 500;
 		border: 1px dashed var(--border-md);
 		cursor: pointer;
 		transition: all 0.1s;
 	}
-	.tag-chip-btn:hover { background: var(--bg-hover); color: var(--text-2); border-color: var(--text-4); }
-	.tag-chip-btn-active { color: var(--accent); border-color: var(--accent); }
+	.tag-chip-btn:hover { background: var(--bg-hover); color: var(--text-2); border-color: var(--text-3); }
+	.tag-chip-btn-active { color: var(--accent-tx); border-color: var(--accent); }
 
 	.tb-tag-count {
-		background: var(--accent);
-		color: white;
-		border-radius: 999px;
+		background: var(--accent-fill);
+		color: var(--on-accent);
+		border-radius: var(--radius-round);
 		padding: 0 0.3rem;
 		font-size: 0.6rem;
 	}
@@ -1031,21 +976,12 @@
 		position: absolute;
 		right: 0;
 		top: calc(100% + 4px);
-		background: var(--bg);
-		border: 1px solid var(--border);
-		border-radius: 0.5rem;
-		box-shadow: var(--shadow);
 		padding: 0.5rem;
 		min-width: 11rem;
 		z-index: 30;
 	}
 
 	.popover-label {
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--text-4);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
 		margin: 0 0 0.25rem;
 		padding: 0 0.25rem;
 	}
@@ -1055,7 +991,7 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.3rem 0.25rem;
-		border-radius: 0.25rem;
+		border-radius: var(--radius);
 		cursor: pointer;
 		font-size: 0.85rem;
 	}
@@ -1074,7 +1010,7 @@
 		gap: 0.25rem;
 		margin-top: 0.375rem;
 		padding-top: 0.375rem;
-		border-top: 1px solid var(--bg-hover);
+		border-top: 1px solid var(--border);
 	}
 
 	.popover-new-input {
@@ -1095,7 +1031,7 @@
 		background: none;
 		border: none;
 		cursor: pointer;
-		color: var(--accent);
+		color: var(--accent-tx);
 		padding: 0;
 		display: flex;
 		align-items: center;
@@ -1116,7 +1052,6 @@
 	.mob-format-bar { display: none; }
 	.mob-editor-footer { display: none; }
 	.mob-sheet { display: none; }
-	.mob-sheet-backdrop { display: none; }
 	.mob-link-dialog { display: none; }
 
 	/* ─── Mobile (<= 640px) ────────────────────────── */
@@ -1155,13 +1090,13 @@
 			cursor: pointer;
 			color: var(--text-3);
 			text-decoration: none;
-			border-radius: 8px;
+			border-radius: var(--radius);
 		}
 		.mob-topbar-btn:hover { color: var(--text); }
 		.mob-star-on { color: var(--text-3); }
 		/* Unlike the star, the lock changes whether the note can be edited at
 		   all, so it gets a state colour the user can actually see. */
-		.mob-lock-on { color: var(--accent); }
+		.mob-lock-on { color: var(--accent-tx); }
 
 		/* Editor header */
 		.editor-header {
@@ -1170,12 +1105,8 @@
 			position: relative;
 		}
 		.title-input {
-			font-size: 28px;
-			font-weight: 700;
-			font-family: var(--serif);
-			letter-spacing: -0.04em;
+			font-size: var(--title-size-mobile);
 			line-height: 1.15;
-			width: 100%;
 		}
 
 
@@ -1253,9 +1184,9 @@
 			min-height: 44px;
 			padding: 4px 8px;
 			background: var(--accent-lt);
-			color: var(--accent);
+			color: var(--accent-tx);
 			border: none;
-			border-radius: 999px;
+			border-radius: var(--radius-round);
 			font-size: 11px;
 			font-weight: 600;
 			font-family: var(--sans);
@@ -1295,7 +1226,7 @@
 			border: none;
 			cursor: pointer;
 			color: var(--text-2);
-			border-radius: 8px;
+			border-radius: var(--radius);
 		}
 		.mob-footer-action-btn:hover { background: var(--bg-hover); }
 
@@ -1332,7 +1263,7 @@
 			justify-content: center;
 			background: none;
 			border: none;
-			border-radius: 9px;
+			border-radius: var(--radius);
 			cursor: pointer;
 			color: var(--text-2);
 			font-family: var(--serif);
@@ -1354,7 +1285,7 @@
 			left: 0;
 			background: var(--bg-alt);
 			border: 1px solid var(--border);
-			border-radius: 8px;
+			border-radius: var(--radius);
 			box-shadow: var(--shadow);
 			display: flex;
 			z-index: 50;
@@ -1373,42 +1304,10 @@
 			background: var(--bg-alt);
 			border-top: 1px solid var(--border);
 			gap: 8px;
-			z-index: 60;
-		}
-		.mob-link-input {
-			flex: 1;
-			border: 1px solid var(--border-md);
-			border-radius: 10px;
-			padding: 10px 14px;
-			font-size: 16px;
-			background: var(--bg);
-			color: var(--text);
-			font-family: var(--sans);
-			outline: none;
-			min-width: 0;
-		}
-		.mob-link-input:focus { border-color: var(--accent); }
-		.mob-link-btn {
-			padding: 10px 18px;
-			background: var(--accent);
-			color: white;
-			border: none;
-			border-radius: 10px;
-			font-size: 16px;
-			font-weight: 600;
-			font-family: var(--sans);
-			cursor: pointer;
-			white-space: nowrap;
+			z-index: 901;
 		}
 
 		/* Sheets (action + tag) */
-		.mob-sheet-backdrop {
-			display: block;
-			position: fixed;
-			inset: 0;
-			background: rgba(0, 0, 0, 0.32);
-			z-index: 70;
-		}
 		.mob-sheet {
 			display: flex;
 			flex-direction: column;
@@ -1417,9 +1316,10 @@
 			left: 0;
 			right: 0;
 			background: var(--bg-alt);
-			border-radius: 18px 18px 0 0;
+			border-top: var(--edge) solid var(--border);
+			border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 			padding: 12px 0 calc(16px + env(safe-area-inset-bottom, 0px));
-			z-index: 71;
+			z-index: 901;
 			max-height: 70vh;
 			overflow-y: auto;
 		}
@@ -1432,10 +1332,6 @@
 			flex-shrink: 0;
 		}
 		.mob-sheet-title {
-			font-family: var(--serif);
-			font-size: 18px;
-			font-weight: 700;
-			color: var(--text);
 			margin: 0 0 8px;
 			padding: 0 20px;
 		}
@@ -1469,9 +1365,9 @@
 			font-size: 14px;
 			font-weight: 600;
 			padding: 8px 14px;
-			border-radius: 999px;
+			border-radius: var(--radius-round);
 			background: var(--accent-lt);
-			color: var(--accent);
+			color: var(--accent-tx);
 		}
 		.mob-tag-remove {
 			display: flex;
@@ -1479,37 +1375,31 @@
 			background: none;
 			border: none;
 			cursor: pointer;
-			color: var(--accent);
+			color: var(--accent-tx);
 			padding: 0;
 		}
 		.mob-tag-section-label {
-			font-family: var(--sans);
-			font-size: 11px;
-			font-weight: 600;
-			color: var(--text-3);
-			letter-spacing: 1px;
-			text-transform: uppercase;
-			margin: 0 0 8px;
+			margin-bottom: 8px;
 		}
 		.mob-tag-suggested-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 		.mob-tag-suggested-chip {
 			font-family: var(--sans);
 			font-size: 14px;
 			padding: 8px 14px;
-			border-radius: 999px;
+			border-radius: var(--radius-round);
 			background: var(--bg-hover);
 			color: var(--text-2);
 			border: 1px solid var(--border);
 			cursor: pointer;
 		}
-		.mob-tag-suggested-chip:hover { border-color: var(--accent); color: var(--accent); }
+		.mob-tag-suggested-chip:hover { border-color: var(--accent); color: var(--accent-tx); }
 		.mob-tag-new-row {
 			display: flex;
 			align-items: center;
 			gap: 8px;
 			background: var(--bg-hover);
 			border: 1px solid var(--border);
-			border-radius: 12px;
+			border-radius: var(--radius-field);
 			padding: 12px 14px;
 		}
 		.mob-tag-new-hash { font-size: 16px; color: var(--text-3); font-family: var(--sans); }
@@ -1526,14 +1416,14 @@
 		.mob-tag-new-add {
 			width: 32px;
 			height: 32px;
-			border-radius: 999px;
-			background: var(--accent);
+			border-radius: var(--radius-round);
+			background: var(--accent-fill);
 			border: none;
 			cursor: pointer;
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			color: white;
+			color: var(--on-accent);
 			flex-shrink: 0;
 		}
 	}
