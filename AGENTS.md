@@ -15,12 +15,11 @@
 
 ## Dependency constraints
 
-- With Milkdown 7.20, keep `prosemirror-model` below 1.25.12 (locked at 1.25.8 in `frontend/package-lock.json`). Later
-  versions reject the string `spread` attribute Milkdown 7.20 sets on lists, so copying a list produces `<br />`.
-  Updating `prosemirror-view`, or running `npm audit fix`, can pull one in.
-- Milkdown 7.24 accepts the newer `prosemirror-model`, but changes output the tests pin: `-` tight lists instead of `*`
-  loose ones, and an empty `href` instead of none on unsafe links. Treat that upgrade as its own piece of work.
-- The tests in `frontend/src/lib/milkdown/` catch both.
+- Milkdown decides the Markdown that notes are saved and copied as, so an update can rewrite stored notes. Since 7.27 a
+  list keeps the marker (`-`, `*`, `+`) and spacing it was stored with; 7.20 rewrote every bullet list as a loose `*` list.
+- Milkdown renders unsafe links with an empty `href`. `safeLinkMarkSchema` in `frontend/src/lib/milkdown/link.ts` removes
+  the attribute, because an empty `href` still links to the current page.
+- The tests in `frontend/src/lib/milkdown/` and `e2e/tests/editor-copy.spec.ts` catch both.
 
 ## Agent skills
 

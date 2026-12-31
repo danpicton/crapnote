@@ -222,7 +222,9 @@ export const safeLinkMarkSchema = linkSchema.extendSchema((prev) => (ctx) => {
 			const spec = base.toDOM?.(mark, inline);
 			if (Array.isArray(spec) && spec[1] && typeof spec[1] === 'object' && !Array.isArray(spec[1])) {
 				const attrs = { ...(spec[1] as Record<string, unknown>) };
-				if (typeof attrs['href'] !== 'string' || !isSafeHref(attrs['href'])) {
+				// Milkdown blanks unsafe hrefs itself, but `href=""` is still a live
+				// link to the current page, so drop the attribute altogether.
+				if (!sanitizeHref(attrs['href'])) {
 					delete attrs['href'];
 				}
 				return [spec[0], attrs, ...spec.slice(2)] as typeof spec;

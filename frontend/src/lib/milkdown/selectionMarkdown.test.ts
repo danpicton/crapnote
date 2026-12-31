@@ -37,7 +37,14 @@ describe('selectionToMarkdown', () => {
 		await withDocument('- First item\n- Second item', (doc, serialize) => {
 			const markdown = selectionToMarkdown(new AllSelection(doc), serialize);
 
-			expect(markdown).toMatch(/^\* First item\n\n\* Second item\n$/);
+			expect(markdown).toBe('- First item\n- Second item\n');
+		});
+	});
+
+	it('keeps the bullet marker and spacing a list was stored with', async () => {
+		const stored = '* First\n\n* Second\n\n  * Nested\n';
+		await withDocument(stored, (doc, serialize) => {
+			expect(selectionToMarkdown(new AllSelection(doc), serialize)).toBe(stored);
 		});
 	});
 
@@ -69,7 +76,7 @@ describe('selectionToMarkdown', () => {
 		await withDocument('- Parent\n  - [ ] Child\n  - [x] Done', (doc, serialize) => {
 			const markdown = selectionToMarkdown(new AllSelection(doc), serialize);
 
-			expect(markdown).toBe('* Parent\n\n  * [ ] Child\n\n  * [x] Done\n');
+			expect(markdown).toBe('- Parent\n  - [ ] Child\n  - [x] Done\n');
 		});
 	});
 
@@ -92,7 +99,7 @@ describe('selectionToMarkdown', () => {
 				serialize,
 			);
 
-			expect(markdown).toBe('* irst item\n\n* Second\n');
+			expect(markdown).toBe('- irst item\n- Second\n');
 		});
 	});
 
@@ -133,7 +140,7 @@ describe('selectionToMarkdown', () => {
 			const markdown = selectionToMarkdown(new AllSelection(doc), serialize);
 
 			expect(markdown).toBe([
-				'## **Bold and** _**italic**_ ~~gone~~ [site](https://example.com)',
+				'## **Bold and _italic_** ~~gone~~ [site](https://example.com)',
 				'',
 				'> `inline`',
 				'',

@@ -35,7 +35,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@milkdown/kit": "^7.20.0",
+    "@milkdown/kit": "^7.27.0",
     "lucide-svelte": "^1.0.1"
   }
 }

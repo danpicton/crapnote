@@ -34,7 +34,7 @@ describe('markdown clipboard plugin', () => {
 				const text = view.someProp('clipboardTextSerializer', (serialize) =>
 					serialize(view.state.selection.content(), view),
 				);
-				expect(text).toBe('* First\n\n* Second\n');
+				expect(text).toBe('- First\n- Second\n');
 			});
 		} finally {
 			editor.destroy();
