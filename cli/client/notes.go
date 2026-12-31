@@ -54,11 +54,6 @@ func (c *Client) ToggleStar(ctx context.Context, id int64) (*Note, error) {
 	return c.patchNote(ctx, id, "star")
 }
 
-// TogglePin flips the note's pinned flag and returns the updated note.
-func (c *Client) TogglePin(ctx context.Context, id int64) (*Note, error) {
-	return c.patchNote(ctx, id, "pin")
-}
-
 // ToggleLock flips the note's locked flag and returns the updated note.
 func (c *Client) ToggleLock(ctx context.Context, id int64) (*Note, error) {
 	return c.patchNote(ctx, id, "lock")

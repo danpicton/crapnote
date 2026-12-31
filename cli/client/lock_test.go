@@ -39,7 +39,7 @@ func TestLockedArchiveAndDeleteSurfaceServerError(t *testing.T) {
 
 func TestToggleLockPatchesLockEndpoint(t *testing.T) {
 	c, rec := newRecordingServer(t, http.StatusOK, `{
-		"id":7,"title":"T","body":"B","starred":false,"pinned":false,"locked":true,
+		"id":7,"title":"T","body":"B","starred":false,"locked":true,
 		"archived":false,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"
 	}`)
 

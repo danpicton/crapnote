@@ -63,53 +63,30 @@
 <svelte:head><title>Saving share · Crapnote</title></svelte:head>
 
 <div class="share-page">
-	<p class="share-message" role="status">{message}</p>
+	<p role="status">{message}</p>
 	{#if status === 'error'}
 		<div class="share-actions">
-			<button class="share-btn" onclick={retry}>Try again</button>
-			<a class="share-link" href="/">Back to notes</a>
+			<button class="ui-btn ui-btn-primary" onclick={retry}>Try again</button>
+			<a class="ui-btn" href="/">Back to notes</a>
 		</div>
 	{/if}
 </div>
 
 <style>
 	.share-page {
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		gap: 1rem;
-		min-height: 100vh;
+		height: 100dvh;
 		padding: 2rem;
 		text-align: center;
 		background: var(--bg);
 		color: var(--text-2);
 		font-family: var(--sans);
 	}
-	.share-message {
-		margin: 0;
-		font-size: 0.95rem;
-	}
-	.share-actions {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-	}
-	.share-btn {
-		padding: 0.5rem 1rem;
-		border: 1px solid var(--border);
-		border-radius: 0.375rem;
-		background: var(--bg-alt);
-		color: var(--text);
-		font-family: inherit;
-		font-size: 0.875rem;
-		cursor: pointer;
-	}
-	.share-btn:hover {
-		border-color: var(--accent);
-	}
-	.share-link {
-		color: var(--accent);
-		font-size: 0.875rem;
-	}
+	.share-page p { margin: 0; }
+	.share-actions { display: flex; gap: 0.625rem; }
 </style>

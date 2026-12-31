@@ -8,6 +8,7 @@
 <label class="text-size-control">
 	<span>Text size</span>
 	<select
+		class="ui-input"
 		aria-label="Text size"
 		value={noteBodyTextSize.current}
 		onchange={(event) => noteBodyTextSize.set((event.currentTarget as HTMLSelectElement).value as NoteBodyTextSizeId)}
@@ -22,8 +23,8 @@
 	.text-size-control {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
-		margin: 0 0.25rem;
+		gap: 0.5rem;
+		margin: 0 0.375rem;
 		font-family: var(--sans);
 		font-size: 0.75rem;
 		color: var(--text-3);
@@ -31,18 +32,11 @@
 	}
 
 	select {
-		min-height: 2rem;
-		border: 1px solid var(--border-md);
-		border-radius: 0.25rem;
-		padding: 0.15rem 1.5rem 0.15rem 0.35rem;
-		background: var(--bg);
-		color: var(--text);
-		font: inherit;
+		width: auto;
+		min-height: 1.875rem;
+		padding-block: 0.125rem;
+		font-size: 0.8125rem;
 		cursor: pointer;
 	}
 
-	select:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 1px;
-	}
 </style>

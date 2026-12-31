@@ -23,7 +23,7 @@ func NewRepo(database *db.DB) *Repo {
 // notes full-text search. limit <= 0 disables pagination.
 func (r *Repo) List(ctx context.Context, userID int64, search string, limit, offset int) ([]*Entry, error) {
 	query := `
-		SELECT t.note_id, t.user_id, n.title, t.deleted_at
+		SELECT t.note_id, t.user_id, n.title, n.body, t.deleted_at
 		FROM trash t
 		JOIN notes n ON n.id = t.note_id
 		WHERE t.user_id = ?`
@@ -47,7 +47,7 @@ func (r *Repo) List(ctx context.Context, userID int64, search string, limit, off
 	var result []*Entry
 	for rows.Next() {
 		e := &Entry{}
-		if err := rows.Scan(&e.NoteID, &e.UserID, &e.Title, &e.DeletedAt); err != nil {
+		if err := rows.Scan(&e.NoteID, &e.UserID, &e.Title, &e.Body, &e.DeletedAt); err != nil {
 			return nil, err
 		}
 		e.PermanentDeleteAt = e.DeletedAt.Add(PurgeDays * 24 * time.Hour)

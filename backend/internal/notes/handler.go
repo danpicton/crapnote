@@ -220,15 +220,10 @@ func (h *Handler) ToggleStar(w http.ResponseWriter, r *http.Request) {
 	h.toggleFlag(w, r, h.svc.ToggleStar)
 }
 
-// TogglePin handles PATCH /api/notes/{id}/pin
-func (h *Handler) TogglePin(w http.ResponseWriter, r *http.Request) {
-	h.toggleFlag(w, r, h.svc.TogglePin)
-}
-
-// ReorderPins handles PUT /api/notes/pins/order
+// ReorderStarred handles PUT /api/notes/starred/order
 //
-// Body: {"ids": [3, 7, 1]} — the caller's pinned notes, top first.
-func (h *Handler) ReorderPins(w http.ResponseWriter, r *http.Request) {
+// Body: {"ids": [3, 7, 1]} — the caller's starred notes, top first.
+func (h *Handler) ReorderStarred(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFromContext(r.Context())
 	if u == nil {
 		writeError(w, http.StatusUnauthorized, "not authenticated")
@@ -243,7 +238,7 @@ func (h *Handler) ReorderPins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.ReorderPins(r.Context(), u.ID, req.IDs); err != nil {
+	if err := h.svc.ReorderStarred(r.Context(), u.ID, req.IDs); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -371,10 +366,9 @@ type noteResponse struct {
 	Title     string `json:"title"`
 	Body      string `json:"body"`
 	Starred   bool   `json:"starred"`
-	Pinned    bool   `json:"pinned"`
 	Archived  bool   `json:"archived"`
 	Locked    bool   `json:"locked"`
-	PinOrder  int    `json:"pin_order"`
+	StarOrder int    `json:"star_order"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -385,10 +379,9 @@ func noteToResponse(n *Note) noteResponse {
 		Title:     n.Title,
 		Body:      n.Body,
 		Starred:   n.Starred,
-		Pinned:    n.Pinned,
 		Archived:  n.Archived,
 		Locked:    n.Locked,
-		PinOrder:  n.PinOrder,
+		StarOrder: n.StarOrder,
 		CreatedAt: n.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		UpdatedAt: n.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}

@@ -70,6 +70,9 @@ func TestTrashHandler_ListSearch(t *testing.T) {
 	if len(entries) != 1 || entries[0]["title"] != "Deleted elephant" {
 		t.Fatalf("unexpected trash search: %v", entries)
 	}
+	if _, ok := entries[0]["body"].(string); !ok {
+		t.Errorf("entry should carry the note body, got %v", entries[0])
+	}
 }
 
 func TestTrashHandlers_AfterCleanupListFetchAndRestoreAreNotFound(t *testing.T) {

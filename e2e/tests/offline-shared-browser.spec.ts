@@ -33,7 +33,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
  */
 
 const DB_NAME = 'crapnote-notes-v2';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const MARKER_KEY = 'crapnote:session-user';
 const UNLOCK_KEY = 'crapnote:offline-unlock';
 

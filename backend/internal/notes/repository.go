@@ -42,17 +42,17 @@ func (r *Repo) Create(ctx context.Context, userID int64, title, body string) (*N
 // Returns ErrNotFound if not found, trashed, archived, or owned by a different user.
 func (r *Repo) Get(ctx context.Context, id, userID int64) (*Note, error) {
 	n := &Note{}
-	var starred, pinned, archived, locked int
+	var starred, archived, locked int
 	err := r.db.QueryRowContext(ctx, `
-		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.pinned, n.archived, n.locked,
-		       n.pin_order, n.created_at, n.updated_at
+		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.archived, n.locked,
+		       n.star_order, n.created_at, n.updated_at
 		FROM notes n
 		WHERE n.id = ? AND n.user_id = ?
 		  AND n.archived = 0
 		  AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.note_id = n.id)
 	`, id, userID).Scan(
 		&n.ID, &n.UserID, &n.Title, &n.Body,
-		&starred, &pinned, &archived, &locked, &n.PinOrder, &n.CreatedAt, &n.UpdatedAt,
+		&starred, &archived, &locked, &n.StarOrder, &n.CreatedAt, &n.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -61,7 +61,6 @@ func (r *Repo) Get(ctx context.Context, id, userID int64) (*Note, error) {
 		return nil, fmt.Errorf("get note: %w", err)
 	}
 	n.Starred = starred != 0
-	n.Pinned = pinned != 0
 	n.Archived = archived != 0
 	n.Locked = locked != 0
 	return n, nil
@@ -86,12 +85,12 @@ func (r *Repo) IsLocked(ctx context.Context, id, userID int64) (bool, error) {
 }
 
 // List returns all non-trashed notes for a user, with optional filters.
-// Pinned notes appear first in their user-chosen order, then the rest by
-// updated_at DESC.
+// Notes come most recently updated first, except that the starred list keeps
+// the order the user put it in.
 func (r *Repo) List(ctx context.Context, userID int64, filter ListFilter) ([]*Note, error) {
 	query := `
-		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.pinned, n.archived, n.locked,
-		       n.pin_order, n.created_at, n.updated_at
+		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.archived, n.locked,
+		       n.star_order, n.created_at, n.updated_at
 		FROM notes n
 		WHERE n.user_id = ?
 		  AND n.archived = 0
@@ -121,9 +120,11 @@ func (r *Repo) List(ctx context.Context, userID int64, filter ListFilter) ([]*No
 		args = append(args, `"`+escaped+`"*`)
 	}
 
-	// pin_order is the user's drag order among pinned notes. It is always 0
-	// for unpinned notes, so for those this collapses to updated_at DESC.
-	query += ` ORDER BY n.pinned DESC, n.pin_order ASC, n.updated_at DESC`
+	if filter.Starred != nil && *filter.Starred {
+		query += ` ORDER BY n.star_order ASC, n.updated_at DESC`
+	} else {
+		query += ` ORDER BY n.updated_at DESC`
+	}
 
 	if filter.Limit > 0 {
 		query += ` LIMIT ? OFFSET ?`
@@ -144,8 +145,8 @@ func (r *Repo) List(ctx context.Context, userID int64, filter ListFilter) ([]*No
 // duplicate a note between separate reads.
 func (r *Repo) ListForExport(ctx context.Context, userID int64) ([]*Note, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.pinned, n.archived, n.locked,
-		       n.pin_order, n.created_at, n.updated_at
+		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.archived, n.locked,
+		       n.star_order, n.created_at, n.updated_at
 		FROM notes n
 		WHERE n.user_id = ?
 		  AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.note_id = n.id)
@@ -204,15 +205,14 @@ func scanNotes(rows *sql.Rows) ([]*Note, error) {
 	var result []*Note
 	for rows.Next() {
 		n := &Note{}
-		var starred, pinned, archived, locked int
+		var starred, archived, locked int
 		if err := rows.Scan(
 			&n.ID, &n.UserID, &n.Title, &n.Body,
-			&starred, &pinned, &archived, &locked, &n.PinOrder, &n.CreatedAt, &n.UpdatedAt,
+			&starred, &archived, &locked, &n.StarOrder, &n.CreatedAt, &n.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
 		n.Starred = starred != 0
-		n.Pinned = pinned != 0
 		n.Archived = archived != 0
 		n.Locked = locked != 0
 		result = append(result, n)
@@ -220,9 +220,44 @@ func scanNotes(rows *sql.Rows) ([]*Note, error) {
 	return result, rows.Err()
 }
 
-// SetStarred toggles the starred flag for a note.
+// SetStarred sets the starred flag for a note.
+//
+// A newly starred note joins the end of the user's starred list; one that is
+// already starred keeps its place. Unstarring clears the slot. None of this
+// touches updated_at — starring is not a content edit.
 func (r *Repo) SetStarred(ctx context.Context, id, userID int64, starred bool) error {
-	return r.setBool(ctx, "starred", id, userID, starred)
+	var res sql.Result
+	var err error
+	if starred {
+		// The next slot is read inside the write, so two notes starred at once
+		// cannot both claim it.
+		res, err = r.db.ExecContext(ctx, `
+			UPDATE notes
+			SET starred = 1,
+			    star_order = CASE WHEN starred = 1 THEN star_order ELSE (
+			        SELECT COALESCE(MAX(s.star_order), 0) + 1 FROM notes s
+			         WHERE s.user_id = ? AND s.starred = 1
+			    ) END
+			WHERE id = ? AND user_id = ?`,
+			userID, id, userID,
+		)
+	} else {
+		res, err = r.db.ExecContext(ctx,
+			`UPDATE notes SET starred = 0, star_order = 0 WHERE id = ? AND user_id = ?`,
+			id, userID,
+		)
+	}
+	if err != nil {
+		return fmt.Errorf("set starred: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set starred rows affected: %w", err)
+	}
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // SetLocked sets the locked flag for a note.
@@ -255,108 +290,62 @@ func (r *Repo) AutoLockStale(ctx context.Context, olderThan time.Duration) (int6
 	return n, nil
 }
 
-// SetPinned toggles the pinned flag for a note.
+// ReorderStarred writes the user's order over their starred notes, given the
+// IDs top first.
 //
-// Pinning also claims the top slot, which is where a freshly pinned note has
-// always appeared; unpinning resets the slot to 0 so the note sorts purely by
-// updated_at among the unpinned ones. Neither touches updated_at — pinning is
-// not a content edit.
-func (r *Repo) SetPinned(ctx context.Context, id, userID int64, pinned bool) error {
-	var res sql.Result
-	var err error
-	if pinned {
-		res, err = r.db.ExecContext(ctx, `
-			UPDATE notes
-			SET pinned = 1,
-			    pin_order = COALESCE(
-			        (SELECT MIN(p.pin_order) - 1 FROM notes p
-			          WHERE p.user_id = ? AND p.pinned = 1 AND p.id <> notes.id),
-			        0)
-			WHERE id = ? AND user_id = ?`,
-			userID, id, userID,
-		)
-	} else {
-		res, err = r.db.ExecContext(ctx,
-			`UPDATE notes SET pinned = 0, pin_order = 0 WHERE id = ? AND user_id = ?`,
-			id, userID,
-		)
-	}
-	if err != nil {
-		return fmt.Errorf("set pinned: %w", err)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("set pinned rows affected: %w", err)
-	}
-	if rows == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// ReorderPins writes an explicit order over the user's pinned notes, given
-// their IDs top-first.
+// The named notes are dealt back into the slots they already held, in the order
+// asked for, and the whole starred set is renumbered. A client can only name
+// the notes it can see, so anything else — archived or trashed notes, or one
+// starred on another device a moment ago — keeps its own slot.
 //
-// The whole pinned set is renumbered, not just the IDs passed in: the named
-// ones take the top slots in the order given, and any pinned note the caller
-// did not mention keeps its relative position below them. A filtered list view
-// can only ever send the pinned notes it can see, and renumbering just those
-// would collide with the positions held by the ones outside the filter —
-// scrambling an order the user never touched.
-//
-// IDs that aren't the caller's, or aren't currently pinned, are skipped rather
+// IDs that aren't the caller's, or aren't currently starred, are skipped rather
 // than rejected: the client sends the order it just rendered, and a note
-// unpinned on another device shouldn't fail the whole request. Like SetPinned
+// unstarred on another device shouldn't fail the whole request. Like SetStarred
 // this leaves updated_at alone.
-func (r *Repo) ReorderPins(ctx context.Context, userID int64, ids []int64) error {
+func (r *Repo) ReorderStarred(ctx context.Context, userID int64, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("reorder pins: %w", err)
+		return fmt.Errorf("reorder starred: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once committed
 
-	current, err := pinnedIDs(ctx, tx, userID)
+	current, err := starredIDs(ctx, tx, userID)
 	if err != nil {
 		return err
 	}
-	if len(current) == 0 {
-		return tx.Commit()
-	}
-
-	final := mergePinOrder(current, ids)
 
 	stmt, err := tx.PrepareContext(ctx,
-		`UPDATE notes SET pin_order = ? WHERE id = ? AND user_id = ? AND pinned = 1`)
+		`UPDATE notes SET star_order = ? WHERE id = ? AND user_id = ? AND starred = 1`)
 	if err != nil {
-		return fmt.Errorf("reorder pins: %w", err)
+		return fmt.Errorf("reorder starred: %w", err)
 	}
 	defer stmt.Close() //nolint:errcheck
 
-	for i, id := range final {
-		if _, err := stmt.ExecContext(ctx, i, id, userID); err != nil {
-			return fmt.Errorf("reorder pins: %w", err)
+	for i, id := range mergeStarOrder(current, ids) {
+		if _, err := stmt.ExecContext(ctx, i+1, id, userID); err != nil {
+			return fmt.Errorf("reorder starred: %w", err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("reorder pins: %w", err)
+		return fmt.Errorf("reorder starred: %w", err)
 	}
 	return nil
 }
 
-// pinnedIDs lists the user's pinned note IDs in their current display order.
-func pinnedIDs(ctx context.Context, tx *sql.Tx, userID int64) ([]int64, error) {
+// starredIDs lists all the user's starred note IDs in order, including archived
+// and trashed ones: those keep a slot so they return to it when restored.
+func starredIDs(ctx context.Context, tx *sql.Tx, userID int64) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id FROM notes
-		WHERE user_id = ? AND pinned = 1
-		  AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.note_id = notes.id)
-		ORDER BY pin_order ASC, updated_at DESC`, userID)
+		WHERE user_id = ? AND starred = 1
+		ORDER BY star_order ASC, updated_at DESC`, userID)
 	if err != nil {
-		return nil, fmt.Errorf("reorder pins: %w", err)
+		return nil, fmt.Errorf("reorder starred: %w", err)
 	}
 	defer rows.Close()
 
@@ -364,38 +353,40 @@ func pinnedIDs(ctx context.Context, tx *sql.Tx, userID int64) ([]int64, error) {
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("reorder pins: %w", err)
+			return nil, fmt.Errorf("reorder starred: %w", err)
 		}
 		out = append(out, id)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reorder pins: %w", err)
+		return nil, fmt.Errorf("reorder starred: %w", err)
 	}
 	return out, nil
 }
 
-// mergePinOrder puts the requested IDs first, in the order asked for, and the
-// remaining pinned IDs after them in their existing order. Requested IDs that
-// aren't pinned (or aren't the caller's) drop out, and duplicates are ignored.
-func mergePinOrder(current, requested []int64) []int64 {
-	pinned := make(map[int64]bool, len(current))
+// mergeStarOrder deals the requested IDs into the slots they hold in current,
+// in the order asked for, leaving every other ID where it is. Requested IDs
+// that aren't in current drop out, and duplicates are ignored.
+func mergeStarOrder(current, requested []int64) []int64 {
+	starred := make(map[int64]bool, len(current))
 	for _, id := range current {
-		pinned[id] = true
+		starred[id] = true
 	}
 
-	final := make([]int64, 0, len(current))
-	placed := make(map[int64]bool, len(current))
+	moving := make(map[int64]bool, len(requested))
+	queue := make([]int64, 0, len(requested))
 	for _, id := range requested {
-		if !pinned[id] || placed[id] {
-			continue
+		if starred[id] && !moving[id] {
+			moving[id] = true
+			queue = append(queue, id)
 		}
-		placed[id] = true
-		final = append(final, id)
 	}
-	for _, id := range current {
-		if !placed[id] {
-			final = append(final, id)
+
+	final := make([]int64, len(current))
+	for i, id := range current {
+		if moving[id] {
+			id, queue = queue[0], queue[1:]
 		}
+		final[i] = id
 	}
 	return final
 }
@@ -506,8 +497,8 @@ func (r *Repo) Unarchive(ctx context.Context, id, userID int64) error {
 // limit <= 0 disables pagination.
 func (r *Repo) ListArchived(ctx context.Context, userID int64, search string, limit, offset int) ([]*Note, error) {
 	query := `
-		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.pinned, n.archived, n.locked,
-		       n.pin_order, n.created_at, n.updated_at
+		SELECT n.id, n.user_id, n.title, n.body, n.starred, n.archived, n.locked,
+		       n.star_order, n.created_at, n.updated_at
 		FROM notes n
 		WHERE n.user_id = ?
 		  AND n.archived = 1

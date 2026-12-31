@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -145,4 +146,113 @@ func columnExists(t *testing.T, database *db.DB, column string) bool {
 		}
 	}
 	return false
+}
+
+// applyMigrationFile runs one migration script against an open database, so a
+// test can wind the schema back and replay an upgrade over legacy rows.
+func applyMigrationFile(t *testing.T, database *db.DB, name string) {
+	t.Helper()
+	script, err := os.ReadFile("migrations/" + name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	if _, err := database.Exec(string(script)); err != nil {
+		t.Fatalf("apply %s: %v", name, err)
+	}
+}
+
+// Pinning was replaced by a hand-ordered starred list. Every pinned note has to
+// come out starred, and the starred list has to open in the order it was last
+// displayed in: pins on top in their drag order, then the rest by recency.
+func TestMigration017_TurnsPinnedNotesIntoOrderedStarredNotes(t *testing.T) {
+	database, err := db.Open(db.Config{SQLitePath: ":memory:"})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+
+	applyMigrationFile(t, database, "000017_star_order.down.sql")
+
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := database.Exec(
+			`INSERT INTO users(username, password_hash) VALUES(?, 'h')`, name); err != nil {
+			t.Fatalf("seed user: %v", err)
+		}
+	}
+	for _, n := range []struct {
+		user                             int
+		title                            string
+		starred, pinned, order, archived int
+		updated                          string
+	}{
+		{1, "plain", 0, 0, 0, 0, "2026-06-01"},
+		{1, "starred old", 1, 0, 0, 0, "2026-01-01"},
+		{1, "starred new", 1, 0, 0, 0, "2026-05-01"},
+		{1, "pinned second", 0, 1, 4, 0, "2026-04-01"},
+		{1, "pinned first", 1, 1, -2, 0, "2026-02-01"},
+		{1, "pinned archived", 0, 1, 5, 1, "2026-03-01"},
+		{2, "bob pinned", 0, 1, 0, 0, "2026-01-01"},
+	} {
+		if _, err := database.Exec(`
+			INSERT INTO notes(user_id, title, starred, pinned, pin_order, archived, created_at, updated_at)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+			n.user, n.title, n.starred, n.pinned, n.order, n.archived, n.updated, n.updated); err != nil {
+			t.Fatalf("seed %s: %v", n.title, err)
+		}
+	}
+
+	applyMigrationFile(t, database, "000017_star_order.up.sql")
+
+	starredTitles := func(userID int) []string {
+		rows, err := database.Query(
+			`SELECT title FROM notes WHERE user_id = ? AND starred = 1 ORDER BY star_order`, userID)
+		if err != nil {
+			t.Fatalf("list starred: %v", err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var title string
+			if err := rows.Scan(&title); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			out = append(out, title)
+		}
+		return out
+	}
+
+	want := []string{"pinned first", "pinned second", "pinned archived", "starred new", "starred old"}
+	if got := starredTitles(1); !slices.Equal(got, want) {
+		t.Errorf("alice's starred notes = %v, want %v", got, want)
+	}
+	if got := starredTitles(2); !slices.Equal(got, []string{"bob pinned"}) {
+		t.Errorf("bob's starred notes = %v, want his own pin only", got)
+	}
+
+	var plainStarred, plainOrder int
+	var plainUpdated string
+	if err := database.QueryRow(
+		`SELECT starred, star_order, date(updated_at) FROM notes WHERE title = 'plain'`,
+	).Scan(&plainStarred, &plainOrder, &plainUpdated); err != nil {
+		t.Fatalf("read plain note: %v", err)
+	}
+	if plainStarred != 0 || plainOrder != 0 || plainUpdated != "2026-06-01" {
+		t.Errorf("plain note changed: starred=%d order=%d updated=%s", plainStarred, plainOrder, plainUpdated)
+	}
+
+	for _, column := range []string{"pinned", "pin_order"} {
+		if noteColumnExists(t, database, column) {
+			t.Errorf("notes.%s still present after migration", column)
+		}
+	}
+}
+
+func noteColumnExists(t *testing.T, database *db.DB, column string) bool {
+	t.Helper()
+	var n int
+	if err := database.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = ?`, column).Scan(&n); err != nil {
+		t.Fatalf("table info: %v", err)
+	}
+	return n > 0
 }

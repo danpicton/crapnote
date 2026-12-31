@@ -114,7 +114,7 @@ import { beforeNavigate, onNavigate, goto } from '$app/navigation';
 
 const mockNote = (overrides = {}) => ({
 	id: 42, title: 'My Note', body: '# Hello',
-	starred: false, pinned: false, archived: false, locked: false,
+	starred: false, archived: false, locked: false,
 	created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z',
 	...overrides,
 });
@@ -378,7 +378,7 @@ describe('/notes/[id] page', () => {
 		});
 		render(NotePage);
 		const title = await waitFor(() => screen.getByDisplayValue('My Note'));
-		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 42, title: 'My Note', body: '# Hello', starred: false, pinned: false, tags: [],
+		vi.mocked(offlineDB.getNote).mockResolvedValue({ id: 42, title: 'My Note', body: '# Hello', starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z', local_updated_at: '2024-01-01T00:00:00Z', is_dirty: false, is_new: false });
 		vi.useFakeTimers();
 		(editorProps.current!.onchange as (body: string) => void)('Saved body');
@@ -497,7 +497,7 @@ describe('/notes/[id] offline mode', () => {
 		vi.mocked(api.notes.get).mockRejectedValue(new Error('offline'));
 		vi.mocked(offlineDB.getNote).mockResolvedValue({
 			id: 42, title: 'Cached Title', body: 'Cached body',
-			starred: false, pinned: false, tags: [],
+			starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z',
 			local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
@@ -513,12 +513,12 @@ describe('/notes/[id] offline mode', () => {
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		vi.mocked(api.notes.get).mockResolvedValue({
 			id: 42, title: 'Stale Server', body: 'Stale body',
-			starred: false, pinned: false, archived: false, locked: false,
+			starred: false, archived: false, locked: false,
 			created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z',
 		});
 		vi.mocked(offlineDB.getNote).mockResolvedValue({
 			id: 42, title: 'Unsynced Edit', body: 'Unsynced body',
-			starred: false, pinned: false, tags: [],
+			starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z',
 			local_updated_at: '2024-01-02T00:00:00Z',
 			is_dirty: true, is_new: false,
@@ -537,7 +537,7 @@ describe('/notes/[id] offline mode', () => {
 		vi.mocked(api.notes.get).mockRejectedValue(new Error('offline'));
 		vi.mocked(offlineDB.getNote).mockResolvedValue({
 			id: 42, title: 'My Note', body: 'Hello',
-			starred: false, pinned: false, tags: [],
+			starred: false, tags: [],
 			server_updated_at: '2024-01-01T00:00:00Z',
 			local_updated_at: '2024-01-01T00:00:00Z',
 			is_dirty: false, is_new: false,
@@ -567,14 +567,14 @@ describe('/notes/[id] offline mode', () => {
 		// to construct a CachedNote from in-memory state (the `existing ?? {…}`
 		// branch) — the old code silently dropped the edit here.
 		//
-		// The in-memory state is deliberately NON-default (starred, pinned, a
+		// The in-memory state is deliberately NON-default (starred, a
 		// tag, a distinct updated_at) so these assertions distinguish real
 		// state from the `?? false` / `[]` fallbacks in the code under test.
 		vi.stubGlobal('navigator', { ...navigator, onLine: true });
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date(FAKE_NOW));
 		vi.mocked(api.notes.get).mockResolvedValue(
-			mockNote({ starred: true, pinned: true, updated_at: '2024-05-01T00:00:00Z' })
+			mockNote({ starred: true, updated_at: '2024-05-01T00:00:00Z' })
 		);
 		vi.mocked(api.tags.listForNote).mockResolvedValue([{ id: 7, name: 'Work', note_count: 3 }]);
 		vi.mocked(offlineDB.getNote).mockResolvedValue(null);
@@ -600,7 +600,6 @@ describe('/notes/[id] offline mode', () => {
 			title: 'Edited Offline',
 			body: '# Hello',            // untouched field taken from in-memory state
 			starred: true,              // carried from the note, not the `?? false` fallback
-			pinned: true,
 			server_updated_at: '2024-05-01T00:00:00Z',
 			is_dirty: true,
 			is_new: false,              // id 42 is a real server note, not offline-created
@@ -668,9 +667,8 @@ describe('/notes/[id] offline mode', () => {
 			title: 'My Note',
 			body: 'Cached body worth keeping',
 			starred: true,
-			pinned: true,
 			locked: false,
-			pin_order: 3,
+			star_order: 3,
 			tags: [{ id: 7, name: 'Work' }],
 			server_updated_at: '2024-05-01T00:00:00Z',
 			local_updated_at: '2024-05-02T00:00:00Z',
@@ -997,7 +995,7 @@ describe('Offline lock toggle', () => {
 describe('/notes/[id] offline cache ownership guard', () => {
 	const foreign = {
 		id: 42, title: "Previous user's title", body: "Previous user's body",
-		starred: false, pinned: false, tags: [{ id: 3, name: 'private-tag' }],
+		starred: false, tags: [{ id: 3, name: 'private-tag' }],
 		server_updated_at: '2024-01-01T00:00:00Z',
 		local_updated_at: '2024-01-01T00:00:00Z',
 		is_dirty: false, is_new: false,
@@ -1077,7 +1075,7 @@ describe('/notes/[id] offline cache ownership guard', () => {
 describe('/notes/[id] offline write ownership guard', () => {
 	const cached = {
 		id: 42, title: 'My Note', body: 'Hello',
-		starred: false, pinned: false, tags: [],
+		starred: false, tags: [],
 		server_updated_at: '2024-01-01T00:00:00Z',
 		local_updated_at: '2024-01-01T00:00:00Z',
 		is_dirty: false, is_new: false,

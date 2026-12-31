@@ -38,21 +38,21 @@
 </nav>
 
 {#if showSignOutConfirm}
-	<div class="signout-backdrop" onclick={() => (showSignOutConfirm = false)} role="presentation"></div>
+	<div class="ui-scrim" onclick={() => (showSignOutConfirm = false)} role="presentation"></div>
 	<div class="signout-sheet" role="alertdialog" aria-label="Sign out confirmation">
 		<div class="sheet-handle" aria-hidden="true"></div>
-		<p class="signout-title">Sign out of {auth.user?.username}?</p>
-		<button class="signout-confirm" onclick={handleSignOut}>Sign out</button>
-		<button class="signout-cancel" onclick={() => (showSignOutConfirm = false)}>Cancel</button>
+		<p class="ui-heading">Sign out of {auth.user?.username}?</p>
+		<button class="ui-btn signout-confirm" onclick={handleSignOut}>Sign out</button>
+		<button class="ui-btn" onclick={() => (showSignOutConfirm = false)}>Cancel</button>
 	</div>
 {/if}
 
 <style>
 	.mob-tab-bar {
 		display: flex;
-		border-top: 1px solid var(--border);
+		border-top: var(--edge) solid var(--border);
 		background: var(--bg-alt);
-		padding: 6px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+		padding: 0 0 calc(10px + env(safe-area-inset-bottom, 0px));
 		flex-shrink: 0;
 	}
 
@@ -67,7 +67,7 @@
 		align-items: center;
 		justify-content: center;
 		gap: 3px;
-		padding: 4px 0;
+		padding: 10px 0 4px;
 		color: var(--text-3);
 		background: none;
 		border: none;
@@ -78,76 +78,45 @@
 
 	.tab-label {
 		font-family: var(--sans);
-		font-size: 11px;
-		letter-spacing: 0.2px;
+		font-size: 0.71875rem;
 		line-height: 1;
 	}
 
-	.tab:hover { color: var(--text-2); }
-	.tab-active { color: var(--accent) !important; }
+	.tab:hover { color: var(--text); }
+	.tab-active {
+		color: var(--accent-tx);
+		font-weight: 600;
+		box-shadow: inset 0 2px 0 var(--accent);
+	}
 
 	/* Sign-out sheet */
-	.signout-backdrop {
-		position: fixed;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.32);
-		z-index: 100;
-	}
 
 	.signout-sheet {
 		position: fixed;
 		bottom: 0;
 		left: 0;
 		right: 0;
-		background: var(--bg-alt);
-		border-radius: 18px 18px 0 0;
-		padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
-		z-index: 101;
+		z-index: 901;
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 0.625rem;
+		padding: 0.75rem 1.25rem calc(1rem + env(safe-area-inset-bottom, 0px));
+		border-top: var(--edge) solid var(--border);
+		border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+		background: var(--bg-alt);
 	}
-
 	.sheet-handle {
 		width: 40px;
 		height: 4px;
-		background: var(--border);
-		border-radius: 2px;
-		margin: 0 auto 8px;
-		flex-shrink: 0;
+		margin: 0 auto 0.375rem;
+		border-radius: var(--radius-round);
+		background: var(--border-md);
 	}
-
-	.signout-title {
-		font-family: var(--serif);
-		font-size: 18px;
-		font-weight: 700;
-		color: var(--text);
-		margin: 0 0 4px;
-		text-align: center;
-	}
-
-	.signout-confirm {
-		padding: 13px 16px;
-		background: var(--danger);
-		color: white;
-		border: none;
-		border-radius: 10px;
-		font-size: 16px;
-		font-weight: 600;
-		font-family: var(--sans);
-		cursor: pointer;
-		width: 100%;
-	}
-
-	.signout-cancel {
-		padding: 13px 16px;
-		background: var(--bg-hover);
-		color: var(--text-2);
-		border: none;
-		border-radius: 10px;
-		font-size: 16px;
-		font-family: var(--sans);
-		cursor: pointer;
-		width: 100%;
+	.signout-sheet .ui-heading { margin-bottom: 0.25rem; text-align: center; }
+	.signout-confirm,
+	.signout-confirm:hover:not(:disabled) {
+		border-color: var(--gesture-delete);
+		background: var(--gesture-delete);
+		color: var(--gesture-tx);
 	}
 </style>

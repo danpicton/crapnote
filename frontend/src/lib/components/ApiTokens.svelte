@@ -128,11 +128,11 @@
 
 <div class="tokens">
 	{#if justCreated}
-		<div class="new-token" role="alert">
+		<div class="ui-message new-token" role="alert">
 			<strong>Your new token (shown once — copy it now):</strong>
 			<div class="token-row">
-				<code class="token-value">{justCreated.token}</code>
-				<button type="button" class="copy-btn" onclick={copyToken} aria-label="Copy token">
+				<code class="ui-input token-value">{justCreated.token}</code>
+				<button type="button" class="ui-btn" onclick={copyToken} aria-label="Copy token">
 					{#if copied}
 						<Check size={14} /> Copied
 					{:else}
@@ -140,24 +140,22 @@
 					{/if}
 				</button>
 			</div>
-			<p class="hint">Store this somewhere safe. You won't be able to see it again.</p>
-			<button type="button" class="secondary" onclick={dismissCreated}>Dismiss</button>
+			<p class="ui-hint">Store this somewhere safe. You won't be able to see it again.</p>
+			<button type="button" class="ui-btn" onclick={dismissCreated}>Dismiss</button>
 		</div>
 	{/if}
 
-	<div class="create-card">
-		<p class="card-hint">
-			Authenticate with <code>Authorization: Bearer cnp_…</code> — each token is shown once on creation.
-		</p>
 		{#if canCreate}
 			<form class="create-form" onsubmit={createToken}>
 				{#if createError}
-					<p role="alert" class="error">{createError}</p>
+					<p role="alert" class="ui-message ui-message-error">{createError}</p>
 				{/if}
 				<div class="fields-row">
-					<div class="field-group field-name">
-						<span class="field-label">Name</span>
+					<div class="ui-field field-name">
+						<label for="token-name" class="ui-label">Name</label>
 						<input
+							id="token-name"
+							class="ui-input"
 							type="text"
 							placeholder="Token name (e.g. cli-laptop)"
 							bind:value={newName}
@@ -165,37 +163,34 @@
 							required
 						/>
 					</div>
-					<div class="field-group">
-						<span class="field-label">Scope</span>
-						<select bind:value={newScope} aria-label="Scope">
+					<div class="ui-field">
+						<span class="ui-label" aria-hidden="true">Scope</span>
+						<select class="ui-input" bind:value={newScope} aria-label="Scope">
 							<option value="read_write">Read + write</option>
 							<option value="read">Read only</option>
 						</select>
 					</div>
-					<div class="field-group field-expires">
-						<span class="field-label">Expires (days)</span>
-						<input class="expires-input" type="number" min="-1" max="3650" bind:value={newTtlDays} />
+					<div class="ui-field field-expires">
+						<label for="token-ttl" class="ui-label">Expires (days)</label>
+						<input id="token-ttl" class="ui-input" type="number" min="-1" max="3650" bind:value={newTtlDays} />
 					</div>
-					<div class="field-group field-submit">
-						<span class="field-label">&nbsp;</span>
-						<button type="submit" class="primary" disabled={creating}>
-							{creating ? 'Creating…' : '+ Create token'}
-						</button>
-					</div>
+					<button type="submit" class="ui-btn ui-btn-primary" disabled={creating}>
+						{creating ? 'Creating…' : 'Create token'}
+					</button>
 				</div>
-				<p class="sub-hint">Use -1 for no expiry.</p>
+				<p class="ui-hint">A token is shown once, when it is created. Use -1 for no expiry.</p>
 			</form>
 		{:else if !authLoading}
-			<p class="hint">API token creation is disabled for your account. Ask an administrator to enable it.</p>
+			<p class="ui-hint">API token creation is disabled for your account. Ask an administrator to enable it.</p>
 		{/if}
-	</div>
 
 	{#if loading}
-		<p class="hint">Loading tokens…</p>
+		<p class="ui-hint">Loading tokens…</p>
 	{:else if loadError}
-		<p role="alert" class="error">{loadError}</p>
+		<p role="alert" class="ui-message ui-message-error">{loadError}</p>
 	{:else if tokens.length > 0}
-		<table class="tokens-table">
+		<div class="table-wrap">
+		<table class="ui-table">
 			<thead>
 				<tr>
 					<th>Name</th>
@@ -205,7 +200,7 @@
 					<th>Last used</th>
 					<th>Expires</th>
 					<th>
-						<button type="button" class="revoke-all-btn" onclick={revokeAll}>Revoke all</button>
+						<button type="button" class="ui-btn ui-btn-danger revoke-all" onclick={revokeAll}>Revoke all</button>
 					</th>
 				</tr>
 			</thead>
@@ -227,7 +222,7 @@
 						<td class="col-expires">{fmtExpires(t)}</td>
 						<td class="col-action">
 							{#if !t.revoked_at}
-								<button class="icon-btn" onclick={() => revokeToken(t.id)} aria-label="Revoke token" title="Revoke token">
+								<button class="ui-icon-btn ui-icon-btn-danger" onclick={() => revokeToken(t.id)} aria-label="Revoke token" title="Revoke token">
 									<Trash2 size={14} />
 								</button>
 							{/if}
@@ -236,204 +231,40 @@
 				{/each}
 			</tbody>
 		</table>
+		</div>
 	{/if}
 </div>
 
 <style>
-	.tokens { display: flex; flex-direction: column; gap: 0.75rem; }
-	.hint { font-size: 0.8125rem; color: var(--text-3); margin: 0; }
+	.tokens { display: flex; flex-direction: column; gap: 1.25rem; }
 
-	.new-token {
-		padding: 0.75rem;
-		border: 1px solid var(--accent);
-		background: var(--accent-lt);
-		border-radius: 0.375rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-	.token-row { display: flex; gap: 0.5rem; align-items: center; }
-	.token-value {
-		flex: 1;
-		padding: 0.375rem 0.5rem;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		border-radius: 0.25rem;
-		font-family: monospace;
-		font-size: 0.8125rem;
-		overflow-x: auto;
-		white-space: nowrap;
-	}
-	.copy-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding: 0.375rem 0.625rem;
-		border: 1px solid var(--border-md);
-		border-radius: 0.25rem;
-		background: var(--bg);
-		cursor: pointer;
-		font-size: 0.8125rem;
-	}
+	.new-token { flex-direction: column; align-items: flex-start; border-color: var(--accent); background: var(--accent-lt); }
+	.token-row { display: flex; gap: 0.5rem; align-self: stretch; }
+	.token-value { font-family: var(--mono); overflow-x: auto; white-space: nowrap; }
 
-	.create-card {
-		background: var(--bg-alt);
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		padding: 1rem 1.25rem 1.125rem;
-	}
-	.card-hint {
-		font-size: 0.8125rem;
-		color: var(--text-3);
-		line-height: 1.5;
-		margin: 0 0 1rem;
-	}
-	.card-hint code {
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		background: var(--bg-hover);
-		padding: 1px 5px;
-		color: var(--text-2);
-	}
+	.create-form { display: flex; flex-direction: column; gap: 0.75rem; }
+	.fields-row { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; }
+	.fields-row .ui-btn { min-height: 2.25rem; }
+	.field-name { flex: 1; min-width: 12rem; }
+	.field-expires { width: 7.5rem; }
 
-	.create-form { display: flex; flex-direction: column; gap: 0; }
+	.table-wrap { overflow-x: auto; }
+	.row-muted { opacity: 0.6; }
+	.col-name { font-weight: 600; color: var(--text); }
+	.col-prefix code { font-family: var(--mono); }
+	.col-action { width: 1px; text-align: right; }
+	th:last-child { text-align: right; }
+	.revoke-all { min-height: 1.75rem; padding: 0.125rem 0.625rem; font-size: 0.75rem; }
 
-	.fields-row {
-		display: flex;
-		gap: 0.75rem;
-		align-items: flex-end;
-		flex-wrap: wrap;
-	}
-	.field-group {
-		display: flex;
-		flex-direction: column;
-		gap: 0.375rem;
-	}
-	.field-name { flex: 1; min-width: 160px; }
-	.field-expires { width: 90px; }
-	.field-label {
-		font-size: 0.6375rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		color: var(--text-3);
-		font-family: var(--sans);
-	}
-	.create-form input[type='text'],
-	.create-form input[type='number'] {
-		padding: 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		font-size: 0.875rem;
-		background: var(--bg);
-		color: var(--text);
-		font-family: var(--sans);
-		width: 100%;
-		box-sizing: border-box;
-	}
-	.expires-input { text-align: center; }
-	.sub-hint { font-size: 0.75rem; color: var(--text-4); margin: 0.5rem 0 0; }
-
-	.create-form select {
-		padding: 0.4rem 0.625rem;
-		border: 1px solid var(--border-md);
-		font-size: 0.875rem;
-		background: var(--bg);
-		color: var(--text);
-		font-family: var(--sans);
-		width: 100%;
-		box-sizing: border-box;
-	}
-
-	.primary {
-		padding: 0.375rem 0.875rem;
-		background: var(--accent);
-		color: white;
-		border: none;
-		border-radius: 0.375rem;
-		cursor: pointer;
-		font-size: 0.875rem;
-	}
-	.primary:disabled { opacity: 0.6; cursor: not-allowed; }
-	.primary:hover:not(:disabled) { background: var(--accent-dk); }
-
-	/* Token table */
-	.tokens-table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 0.8125rem;
-		margin-top: 0.25rem;
-	}
-	.tokens-table th {
-		text-align: left;
-		padding: 0.375rem 0.75rem;
-		font-size: 0.6375rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		color: var(--text-4);
-		border-bottom: 1px solid var(--border);
-		background: var(--bg-alt);
-		white-space: nowrap;
-	}
-	.tokens-table td {
-		padding: 0.75rem 0.75rem;
-		border-bottom: 1px solid var(--border);
-		vertical-align: middle;
-	}
-	.row-muted { opacity: 0.5; }
-
-	.col-name { font-family: var(--serif); font-weight: 600; font-size: 0.9375rem; color: var(--text); }
-	.col-prefix code { font-family: var(--mono); font-size: 0.8125rem; color: var(--text-3); }
-	.col-scope, .col-status { white-space: nowrap; }
 	.dot-cell { display: inline-flex; align-items: center; gap: 0.4rem; }
-	.col-used { color: var(--text-3); white-space: nowrap; }
-	.col-expires { color: var(--text-2); white-space: nowrap; }
-	.col-action { width: 1px; white-space: nowrap; text-align: right; }
-
-	.dot {
-		display: inline-block;
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		flex-shrink: 0;
-	}
+	.dot { width: 7px; height: 7px; border-radius: var(--radius-round); flex-shrink: 0; }
 	.dot-accent { background: var(--accent); }
-	.dot-green { background: #22c55e; }
-	.dot-muted { background: var(--border-hi); }
+	.dot-green { background: var(--ok); }
+	.dot-muted { background: var(--border-md); }
 
-	.revoke-all-btn {
-		font-size: 0.75rem;
-		font-family: var(--sans);
-		color: var(--danger);
-		background: none;
-		border: none;
-		cursor: pointer;
-		padding: 0;
-		text-decoration: underline;
-		text-underline-offset: 2px;
-		white-space: nowrap;
-	}
-	.revoke-all-btn:hover { color: var(--accent-dk); }
-
-	.icon-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		border: none;
-		cursor: pointer;
-		background: transparent;
-		color: var(--danger);
-	}
-	.icon-btn:hover { background: var(--danger-bg); }
-
-	.error {
-		color: var(--danger);
-		font-size: 0.875rem;
-		padding: 0.375rem 0.625rem;
-		background: var(--danger-bg);
-		border-radius: 0.375rem;
-		margin: 0;
+	@media (max-width: 640px) {
+		.fields-row > * { flex: 1 1 8rem; width: auto; }
+		.fields-row .field-name, .fields-row .ui-btn { flex-basis: 100%; }
+		.fields-row .ui-btn { min-height: 2.75rem; }
 	}
 </style>

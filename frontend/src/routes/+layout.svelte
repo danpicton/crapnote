@@ -6,6 +6,8 @@
 	import { theme } from '$lib/stores/theme.svelte';
 	import { noteBodyTextSize } from '$lib/stores/noteBodyTextSize.svelte';
 	import { registerSW } from '$lib/sw-register';
+	import '$lib/styles/ui.css';
+	import AppRail from '$lib/components/AppRail.svelte';
 	import OfflineUnlock from '$lib/components/OfflineUnlock.svelte';
 
 	let { children } = $props();
@@ -95,11 +97,19 @@
 	</div>
 {:else if auth.locked}
 	<OfflineUnlock />
+{:else if auth.user}
+	<div class="frame">
+		<AppRail />
+		<div class="screen">{@render children()}</div>
+	</div>
 {:else}
 	{@render children()}
 {/if}
 
 <style>
+	.frame { display: flex; height: 100dvh; background: var(--bg); }
+	.screen { flex: 1; min-width: 0; }
+
 	.app-loading {
 		min-height: 100dvh;
 		background: var(--bg);

@@ -54,8 +54,8 @@ func TestNoteRepo_CreateAndGet(t *testing.T) {
 	if note.UserID != userID {
 		t.Fatalf("wrong UserID: %d", note.UserID)
 	}
-	if note.Starred || note.Pinned {
-		t.Fatal("new note should not be starred or pinned")
+	if note.Starred {
+		t.Fatal("new note should not be starred")
 	}
 
 	got, err := repo.Get(ctx, note.ID, userID)
@@ -80,34 +80,6 @@ func TestNoteRepo_Get_WrongUser(t *testing.T) {
 	}
 }
 
-func TestNoteRepo_List_PinnedFirst(t *testing.T) {
-	database := openTestDB(t)
-	userID := seedUser(t, database)
-	repo := notes.NewRepo(database)
-	ctx := context.Background()
-
-	n1, _ := repo.Create(ctx, userID, "First", "")
-	n2, _ := repo.Create(ctx, userID, "Second", "")
-	n3, _ := repo.Create(ctx, userID, "Third", "")
-	repo.SetPinned(ctx, n2.ID, userID, true) //nolint:errcheck
-
-	list, err := repo.List(ctx, userID, notes.ListFilter{})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(list) != 3 {
-		t.Fatalf("expected 3, got %d", len(list))
-	}
-	// n2 is pinned — must appear first.
-	if list[0].ID != n2.ID {
-		t.Fatalf("pinned note should be first, got ID %d", list[0].ID)
-	}
-	// Remaining should be ordered by updated_at DESC.
-	if list[1].ID != n3.ID || list[2].ID != n1.ID {
-		t.Fatalf("unexpected order: %d %d", list[1].ID, list[2].ID)
-	}
-}
-
 func TestNoteRepo_List_FilterStarred(t *testing.T) {
 	database := openTestDB(t)
 	userID := seedUser(t, database)
@@ -115,7 +87,7 @@ func TestNoteRepo_List_FilterStarred(t *testing.T) {
 	ctx := context.Background()
 
 	n1, _ := repo.Create(ctx, userID, "A", "")
-	repo.Create(ctx, userID, "B", "") //nolint:errcheck
+	repo.Create(ctx, userID, "B", "")         //nolint:errcheck
 	repo.SetStarred(ctx, n1.ID, userID, true) //nolint:errcheck
 
 	starred := true
@@ -272,20 +244,6 @@ func TestNoteRepo_SetStarred(t *testing.T) {
 	}
 }
 
-func TestNoteRepo_SetPinned(t *testing.T) {
-	database := openTestDB(t)
-	userID := seedUser(t, database)
-	repo := notes.NewRepo(database)
-	ctx := context.Background()
-
-	note, _ := repo.Create(ctx, userID, "T", "")
-	repo.SetPinned(ctx, note.ID, userID, true) //nolint:errcheck
-	got, _ := repo.Get(ctx, note.ID, userID)
-	if !got.Pinned {
-		t.Fatal("expected pinned=true")
-	}
-}
-
 func TestNoteRepo_SoftDelete(t *testing.T) {
 	database := openTestDB(t)
 	userID := seedUser(t, database)
@@ -417,7 +375,7 @@ func TestNoteRepo_ListArchived_ExcludesTrashed(t *testing.T) {
 	ctx := context.Background()
 
 	note, _ := repo.Create(ctx, userID, "Both", "")
-	repo.Archive(ctx, note.ID, userID)  //nolint:errcheck
+	repo.Archive(ctx, note.ID, userID)    //nolint:errcheck
 	repo.SoftDelete(ctx, note.ID, userID) //nolint:errcheck
 
 	archived, _ := repo.ListArchived(ctx, userID, "", 0, 0)
@@ -434,8 +392,8 @@ func TestNoteRepo_List_PrefixSearch(t *testing.T) {
 	repo := notes.NewRepo(database)
 	ctx := context.Background()
 
-	repo.Create(ctx, userID, "Elephants are large", "big body text")  //nolint:errcheck
-	repo.Create(ctx, userID, "Nothing matches", "other content")       //nolint:errcheck
+	repo.Create(ctx, userID, "Elephants are large", "big body text") //nolint:errcheck
+	repo.Create(ctx, userID, "Nothing matches", "other content")     //nolint:errcheck
 
 	// Typing the first few characters of "Elephants" should match the first note.
 	results, err := repo.List(ctx, userID, notes.ListFilter{Search: "Eleph"})

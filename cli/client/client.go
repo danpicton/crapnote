@@ -41,7 +41,6 @@ type Note struct {
 	Title     string `json:"title"`
 	Body      string `json:"body"`
 	Starred   bool   `json:"starred"`
-	Pinned    bool   `json:"pinned"`
 	Archived  bool   `json:"archived"`
 	Locked    bool   `json:"locked"`
 	CreatedAt string `json:"created_at"`

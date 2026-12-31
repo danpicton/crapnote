@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SvelteMap } from 'svelte/reactivity';
 import SettingsPage from './+page.svelte';
@@ -167,7 +167,7 @@ describe('Settings — Import', () => {
 
 	it('documents metadata and archive limits that cannot be restored', () => {
 		render(SettingsPage);
-		expect(screen.getByText(/active, unpinned and unlocked/i)).toBeInTheDocument();
+		expect(screen.getByText(/active, unstarred and unlocked/i)).toBeInTheDocument();
 		expect(screen.getByText(/fresh IDs and timestamps/i)).toBeInTheDocument();
 		expect(screen.getByText(/tags are not restored/i)).toBeInTheDocument();
 		expect(screen.getByText(/100 MB compressed/i)).toBeInTheDocument();
@@ -275,37 +275,71 @@ describe('Settings — Appearance', () => {
 		expect(screen.getByRole('heading', { name: /appearance/i })).toBeInTheDocument();
 	});
 
-	it('shows a theme selector', () => {
-		render(SettingsPage);
-		expect(screen.getByRole('combobox', { name: /theme/i })).toBeInTheDocument();
-	});
-
 	it('does not include the note body text-size control', () => {
 		render(SettingsPage);
 		expect(screen.queryByRole('combobox', { name: /text size/i })).not.toBeInTheDocument();
 	});
 
-	it('lists all available themes as options', () => {
+	const themes = () => within(screen.getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio');
+
+	it('offers every theme', () => {
 		render(SettingsPage);
-		const select = screen.getByRole('combobox', { name: /theme/i });
-		const options = Array.from(select.querySelectorAll('option')).map((o) => o.value);
-		expect(options).toEqual(['light', 'dark', 'console-2001', 'rosso', 'bianco', 'rawblock', 'verdana']);
+		expect(themes().map((r) => (r as HTMLInputElement).value)).toEqual(
+			['light', 'dark', 'console-2001', 'rosso', 'bianco', 'rawblock', 'verdana']);
 	});
 
-	it('selects the current theme', () => {
+	it('draws each choice in its own theme', () => {
+		render(SettingsPage);
+		for (const radio of themes()) {
+			expect(radio.closest('label')?.querySelector('[data-theme]'))
+				.toHaveAttribute('data-theme', (radio as HTMLInputElement).value);
+		}
+	});
+
+	it('marks the current theme', () => {
 		mockTheme.current = 'console-2001';
 		render(SettingsPage);
-		const select = screen.getByRole('combobox', { name: /theme/i }) as HTMLSelectElement;
-		expect(select.value).toBe('console-2001');
+		expect(screen.getByRole('radio', { name: 'Console 2001' })).toBeChecked();
 	});
 
-	it('calls theme.set() with the chosen theme on change', async () => {
+	it('changes the theme as soon as one is picked', async () => {
 		mockTheme.current = 'light';
 		mockTheme.set = vi.fn();
 		render(SettingsPage);
-		const select = screen.getByRole('combobox', { name: /^theme$/i });
-		await fireEvent.change(select, { target: { value: 'console-2001' } });
+		await fireEvent.click(screen.getByRole('radio', { name: 'Console 2001' }));
 		expect(mockTheme.set).toHaveBeenCalledWith('console-2001');
+	});
+});
+
+describe('Settings — finding a section', () => {
+	const contents = () => within(screen.getByRole('navigation', { name: 'Settings sections' }))
+		.getAllByRole('link');
+
+	it('links to every section on the page', () => {
+		const { container } = render(SettingsPage);
+		const targets = contents().map((a) => a.getAttribute('href')!);
+		const sections = [...container.querySelectorAll('section')].map((s) => `#${s.id}`);
+		expect(targets).toEqual(sections);
+	});
+
+	it('marks the section that was picked', async () => {
+		render(SettingsPage);
+		const developer = contents().find((a) => a.textContent === 'Developer')!;
+
+		await fireEvent.click(developer);
+
+		expect(contents().filter((a) => a.hasAttribute('aria-current'))).toEqual([developer]);
+	});
+
+	it('lists Administration only for an administrator', () => {
+		render(SettingsPage);
+		expect(contents().map((a) => a.textContent)).not.toContain('Administration');
+
+		mockAuth.user = { id: 1, username: 'admin', is_admin: true, created_at: '' };
+		cleanup();
+		render(SettingsPage);
+		expect(contents().map((a) => a.textContent)).toContain('Administration');
+		mockAuth.user = { id: 1, username: 'alice', is_admin: false, created_at: '' };
 	});
 });
 
@@ -658,13 +692,5 @@ describe('Settings — Change password', () => {
 		);
 		expect(confirmPw.closest('.pw-wrap')?.classList.contains('pw-wrap-invalid')).toBe(true);
 		expect(mockApi.auth.changePassword).not.toHaveBeenCalled();
-	});
-});
-
-describe('Settings — Typemark', () => {
-	it('typemark is a link to the home page', () => {
-		render(SettingsPage);
-		const link = screen.getByRole('link', { name: /^crapnote/i });
-		expect(link).toHaveAttribute('href', '/');
 	});
 });

@@ -379,15 +379,6 @@ describe('Admin page', () => {
 	});
 });
 
-describe('Admin — Typemark', () => {
-	it('typemark is a link to the home page', async () => {
-		render(AdminPage);
-		await waitFor(() => screen.getAllByRole('heading', { name: /user management/i }));
-		const link = screen.getByRole('link', { name: /^crapnote/i });
-		expect(link).toHaveAttribute('href', '/');
-	});
-});
-
 describe('Admin page — route guard', () => {
 	// The root layout renders children immediately and only awaits
 	// auth.init() in its own onMount, which runs after this page's. So on a

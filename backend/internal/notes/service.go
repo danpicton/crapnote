@@ -110,21 +110,9 @@ func (s *Service) AutoLockStale(ctx context.Context, olderThan time.Duration) (i
 	return s.repo.AutoLockStale(ctx, olderThan)
 }
 
-// ReorderPins records the user's drag order for their pinned notes, given the
-// note IDs top-first. IDs that are not the user's, or no longer pinned, are
+// ReorderStarred records the user's order for their starred notes, given the
+// note IDs top first. IDs that are not the user's, or no longer starred, are
 // ignored.
-func (s *Service) ReorderPins(ctx context.Context, userID int64, ids []int64) error {
-	return s.repo.ReorderPins(ctx, userID, ids)
-}
-
-// TogglePin flips the pinned flag and returns the updated note.
-func (s *Service) TogglePin(ctx context.Context, id, userID int64) (*Note, error) {
-	note, err := s.repo.Get(ctx, id, userID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.repo.SetPinned(ctx, id, userID, !note.Pinned); err != nil {
-		return nil, err
-	}
-	return s.repo.Get(ctx, id, userID)
+func (s *Service) ReorderStarred(ctx context.Context, userID int64, ids []int64) error {
+	return s.repo.ReorderStarred(ctx, userID, ids)
 }

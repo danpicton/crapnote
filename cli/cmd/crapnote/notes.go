@@ -33,8 +33,6 @@ func cmdNotes(e *env, args []string) int {
 		return notesDelete(e, rest)
 	case "star":
 		return notesToggle(e, rest, "star")
-	case "pin":
-		return notesToggle(e, rest, "pin")
 	case "lock":
 		return notesToggle(e, rest, "lock")
 	case "archive":
@@ -208,11 +206,6 @@ var noteToggles = map[string]struct {
 		label:  "starred",
 		state:  func(n *client.Note) bool { return n.Starred },
 	},
-	"pin": {
-		toggle: func(e *env, id int64) (*client.Note, error) { return e.client.TogglePin(e.ctx, id) },
-		label:  "pinned",
-		state:  func(n *client.Note) bool { return n.Pinned },
-	},
 	"lock": {
 		toggle: func(e *env, id int64) (*client.Note, error) { return e.client.ToggleLock(e.ctx, id) },
 		label:  "locked",
@@ -306,9 +299,6 @@ func printNotesTable(e *env, notes []client.Note) {
 
 func noteFlags(n client.Note) string {
 	flags := ""
-	if n.Pinned {
-		flags += "P"
-	}
 	if n.Starred {
 		flags += "*"
 	}

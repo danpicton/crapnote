@@ -7,7 +7,7 @@ const t0 = '2026-09-15T10:00:00.000000001Z';
 const t1 = '2026-09-15T10:00:00.000000002Z';
 const t2 = '2026-09-15T10:00:00.000000003Z';
 const cached = (overrides: Partial<CachedNote> = {}): CachedNote => ({
-	id: 1, title: 'Original', body: 'Body', starred: false, pinned: false, tags: [],
+	id: 1, title: 'Original', body: 'Body', starred: false, tags: [],
 	server_updated_at: t0, local_updated_at: t0, is_dirty: false, is_new: false,
 	...overrides,
 });
@@ -42,7 +42,7 @@ describe('content save acknowledgements', () => {
 
 	it('preserves unsynced body edits, local edit time, and queued actions when acknowledging the title', () => {
 		const original = cached({ title: 'Failed earlier save', body: 'Offline body', is_dirty: true,
-			local_updated_at: t1, flags_dirty: true, flags_toggled: { pinned: true }, pinned: true, archived_offline: true });
+			local_updated_at: t1, flags_dirty: true, flags_toggled: { starred: true }, starred: true, archived_offline: true });
 		expect(acknowledgeCachedSave(original, 'title', response())).toEqual({
 			...original, title: 'Saved online', // sibling remains based on the original checkpoint
 		});

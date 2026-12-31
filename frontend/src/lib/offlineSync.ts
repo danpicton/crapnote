@@ -16,7 +16,7 @@ export interface SyncResult {
 	mappings: IdMapping[];
 	/** Dirty notes successfully pushed to the server. `deleted` and
 	 * `archived` count offline deletes/archives replayed against the API;
-	 * `flags` counts notes whose starred/pinned/locked state was reconciled. */
+	 * `flags` counts notes whose starred/locked state was reconciled. */
 	pushed: { created: number; updated: number; deleted: number; archived: number; flags: number };
 	/** Notes where both sides changed since our last sync. */
 	conflicts: number;
@@ -105,7 +105,9 @@ export async function syncOfflineChanges(
 			logSyncResult(result);
 			return result;
 		}
-		const dirty = await getDirtyNotes(db);
+		// The server appends each star it receives to the Starred list, so notes
+		// starred offline have to be replayed in the order they were starred.
+		const dirty = (await getDirtyNotes(db)).sort((a, b) => (a.star_order ?? 0) - (b.star_order ?? 0));
 		for (const note of dirty) {
 			try {
 				if (note.deleted_offline) {
@@ -377,14 +379,13 @@ async function reconcileFlagsCheckpoint(
 		throw err;
 	}
 	// Legacy entries (pre flags_toggled) fall back to reconciling everything.
-	const toggled = note.flags_toggled ?? { starred: true, pinned: true, locked: true };
+	const toggled = note.flags_toggled ?? { starred: true, locked: true };
 	// Decide whether a genuine server-side change is pending BEFORE our own
 	// toggles bump updated_at, and remember the other device's edit time.
 	const serverChanged = current.updated_at !== note.server_updated_at;
 	const preToggleUpdatedAt = current.updated_at;
 
 	if (toggled.starred && note.starred !== current.starred) current = await api.notes.toggleStar(note.id);
-	if (toggled.pinned && note.pinned !== current.pinned) current = await api.notes.togglePin(note.id);
 	let lockDeferred = false;
 	if (toggled.locked && (note.locked ?? false) !== current.locked) {
 		if (!(note.locked ?? false) || !deferLockOn) {
@@ -396,8 +397,8 @@ async function reconcileFlagsCheckpoint(
 
 	const entry: CachedNote = {
 		...note,
-		// The server owns these now — in particular pin_order, where a note
-		// pinned offline carries only the client's guess (nextPinOrder).
+		// The server owns these now — in particular star_order, where a note
+		// starred offline carries only the client's guess (nextStarOrder).
 		...noteFlags(current, note),
 		...(lockDeferred ? { locked: true } : {}),
 		flags_dirty: lockDeferred,

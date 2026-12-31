@@ -344,9 +344,9 @@ func TestService_Delete_RejectsLockedNote(t *testing.T) {
 	}
 }
 
-// Star and pin are metadata rather than content, so they stay available while
-// a note is locked.
-func TestService_MetadataOpsAllowedOnLockedNote(t *testing.T) {
+// Starring is metadata rather than content, so it stays available while a note
+// is locked.
+func TestService_StarringAllowedOnLockedNote(t *testing.T) {
 	svc, userID := newTestService(t)
 	ctx := context.Background()
 
@@ -360,9 +360,6 @@ func TestService_MetadataOpsAllowedOnLockedNote(t *testing.T) {
 
 	if _, err := svc.ToggleStar(ctx, note.ID, userID); err != nil {
 		t.Fatalf("ToggleStar on locked note: %v", err)
-	}
-	if _, err := svc.TogglePin(ctx, note.ID, userID); err != nil {
-		t.Fatalf("TogglePin on locked note: %v", err)
 	}
 }
 

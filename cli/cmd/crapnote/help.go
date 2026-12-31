@@ -14,7 +14,7 @@ Usage:
   crapnote [global flags] <command> [subcommand] [flags] [args]
 
 Commands:
-  notes    create, list, read, update, delete, star, pin, archive, tag notes
+  notes    create, list, read, update, delete, star, archive, tag notes
   search   full-text search across notes (server-side FTS5)
   archive  list archived notes
   tags     list, create, rename, delete tags
@@ -56,8 +56,8 @@ Subcommands:
       Change title and/or body. Omitted fields are left unchanged.
   delete ID
       Move a note to trash (restorable via 'crapnote trash restore ID').
-  star ID | pin ID | lock ID
-      Toggle the starred/pinned/locked flag; prints the new state.
+  star ID | lock ID
+      Toggle the starred/locked flag; prints the new state.
       Locked notes refuse edits and deletion until unlocked.
   archive ID | unarchive ID
       Move a note out of / back into the active list.
@@ -67,9 +67,8 @@ Subcommands:
       Attach or detach a tag (create tags with 'crapnote tags create').
 
 Flags column (list/search output and 'notes get'):
-  P  pinned      *  starred
-  A  archived    L  locked
-  -  no flags set
+  *  starred     A  archived
+  L  locked      -  no flags set
 
 Examples:
   crapnote notes create --title "Meeting" --body-file - < notes.md

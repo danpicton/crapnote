@@ -12,7 +12,7 @@ import {
  * Drag-to-reorder for the editor's list items.
  *
  * The pointer geometry, edge autoscrolling and drop-slot maths live in
- * $lib/dragReorder, shared with the pinned-note drag in the notes list. What
+ * $lib/dragReorder, shared with the starred-note drag in the notes list. What
  * stays here is the part that knows about ProseMirror.
  */
 

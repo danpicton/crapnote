@@ -45,6 +45,25 @@ func trashNote(t *testing.T, database *db.DB, noteID, userID int64) {
 	}
 }
 
+// The body lets the trash screen show what a restore would bring back.
+func TestTrashRepo_ListIncludesTheNoteBody(t *testing.T) {
+	database := openTestDB(t)
+	userID := seedUser(t, database)
+	noteID := seedNote(t, database, userID, "Gone")
+	if _, err := database.Exec(`UPDATE notes SET body = 'still here' WHERE id = ?`, noteID); err != nil {
+		t.Fatalf("set body: %v", err)
+	}
+	trashNote(t, database, noteID, userID)
+
+	entries, err := trash.NewRepo(database).List(context.Background(), userID, "", 0, 0)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Body != "still here" {
+		t.Fatalf("got %+v, want one entry with its body", entries)
+	}
+}
+
 func TestTrashRepo_List(t *testing.T) {
 	database := openTestDB(t)
 	userID := seedUser(t, database)

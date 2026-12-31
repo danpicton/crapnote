@@ -25,6 +25,10 @@ The visible status of a recovered copy whose reason and contents the user has no
 **Locked note**:
 A note that cannot be edited, archived, or moved to Trash until it is unlocked.
 
+**Starred note**:
+A note the user has marked to keep to hand. Starred notes have their own list, in an order the user sets; a newly starred note joins the end. Starring does not change a note's place in the main list.
+_Avoid_: pinned note
+
 **Archive**:
 The retained location for a note removed from the active list. Its archived status remains if the note is moved to Trash and later restored.
 

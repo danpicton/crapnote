@@ -28,8 +28,7 @@ func newTestServer(t *testing.T, status int, body string) (*client.Client, *http
 
 func TestListNotesSendsBearerTokenAndParsesNotes(t *testing.T) {
 	c, last := newTestServer(t, http.StatusOK, `[
-		{"id":1,"title":"First","body":"hello world","starred":true,"pinned":false,
-		 "archived":false,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}
+		{"id":1,"title":"First","body":"hello world","starred":true,"archived":false,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}
 	]`)
 
 	notes, err := c.ListNotes(context.Background(), client.ListNotesOptions{})

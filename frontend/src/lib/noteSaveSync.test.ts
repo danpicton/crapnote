@@ -28,12 +28,12 @@ describe('partial save followed by sync', () => {
 	it.each(['title', 'body'] as const)('preserves a conflict copy for the dirty sibling after a successful %s save', async (field) => {
 		const sibling = field === 'title' ? 'body' : 'title';
 		const original: CachedNote = {
-			id: 1, title: 'Original title', body: 'Original body', starred: false, pinned: false, tags: [],
+			id: 1, title: 'Original title', body: 'Original body', starred: false, tags: [],
 			server_updated_at: baseTime, local_updated_at: localTime, is_dirty: true, is_new: false,
 			[sibling]: 'Unsynced local edit',
 		};
 		const server = {
-			id: 1, title: 'Original title', body: 'Original body', starred: false, pinned: false,
+			id: 1, title: 'Original title', body: 'Original body', starred: false,
 			locked: false, archived: false, created_at: baseTime, updated_at: serverTime,
 			[field]: 'Successful partial save', [sibling]: 'Concurrent remote edit',
 		};

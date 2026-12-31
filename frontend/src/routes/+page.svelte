@@ -27,12 +27,12 @@
 	import ShortcutHelp from '$lib/components/ShortcutHelp.svelte';
 	import Editor, { type EditorRef } from '$lib/components/Editor.svelte';
 	import NoteBodyTextSizeSelect from '$lib/components/NoteBodyTextSizeSelect.svelte';
-	import { getAllNotes, getNote, getDirtyNotes, upsertNote, updateCachedNote, deleteNote as deleteOfflineNote, noteFlags } from '$lib/offlineDB';
+	import { getAllNotes, getNote, getDirtyNotes, setStarOrder, upsertNote, updateCachedNote, deleteNote as deleteOfflineNote, noteFlags } from '$lib/offlineDB';
 	import { openOwnedOfflineDB, OfflineOwnershipError } from '$lib/localData';
 	import type { CachedNote } from '$lib/offlineDB';
 	import { syncOfflineChanges, type SyncTrigger, type SyncResult } from '$lib/offlineSync';
 	import { markNoteDeletedOffline, markNoteArchivedOffline, markNoteFlagsOffline } from '$lib/offlineActions';
-	import { sortNotes, reorderPinned, nextPinOrder } from '$lib/noteOrder';
+	import { sortByRecency, sortByStarOrder, reorderStarred } from '$lib/noteOrder';
 	import { finishTitleDraft } from '$lib/titleDraft';
 	import { TitleCommits } from '$lib/titleCommits';
 	import {
@@ -61,7 +61,7 @@
 	import {
 		Bold, Italic, Underline, Quote, Code, FileCode2,
 		List, ListOrdered, ListTodo, Minus, Undo2, Redo2, Image, Link,
-		Plus, Star, Pin, GripVertical, Archive, Trash2, Settings, LogOut,
+		Plus, Star, GripVertical, Archive, Trash2,
 		ChevronRight, Search,
 		CloudUpload, CheckCircle2, Lock, LockOpen, ImageOff, MoreHorizontal,
 		RefreshCw, WifiOff, X,
@@ -134,59 +134,50 @@
 	let pullStartY = 0;
 	let pullAtTop = false;
 
-	// ── Pinned-note drag reordering ──────────────────────────────────────
-	// Only pinned notes are draggable: everything below them is ordered by
-	// last touch, and letting those be dragged would silently fight the next
-	// edit. Pointer events (not HTML5 DnD) so mouse, pen and touch share a
-	// path — the same reason the editor's list handles use them.
-	let pinDragId = $state<number | null>(null);
-	let pinDropIndex = $state(-1);
-	let pinDragOrigin = -1;
-	let pinRows: HTMLElement[] = [];
-	let pinEdgeScroll: EdgeAutoScroll | null = null;
-	let pinLastClientY = 0;
+	// ── Arranging the Starred list ───────────────────────────────────────
+	// The Starred list is the only one with an order of its own; the main list
+	// follows last edit. Pointer events (not HTML5 DnD) so mouse, pen and touch
+	// share a path — the same reason the editor's list handles use them.
+	let dragId = $state<number | null>(null);
+	let dropIndex = $state(-1);
+	let dragOrigin = -1;
+	let dragRows: HTMLElement[] = [];
+	let dragEdgeScroll: EdgeAutoScroll | null = null;
+	let dragLastClientY = 0;
 
 	/**
-	 * Which row shows the drop line, and on which edge. pinDropIndex counts
-	 * slots in the pinned list *without* the row being dragged — the same
-	 * convention dropIndexFromY returns and moveItem consumes.
+	 * Which row shows the drop line, and on which edge. dropIndex counts slots
+	 * in the list *without* the row being dragged — the same convention
+	 * dropIndexFromY returns and moveItem consumes.
 	 */
-	const pinDropTarget = $derived.by(() => {
-		if (pinDragId === null || pinDropIndex < 0) return null;
-		const others = notes.filter((n) => n.pinned && n.id !== pinDragId);
+	const dropTarget = $derived.by(() => {
+		if (dragId === null || dropIndex < 0) return null;
+		const others = notes.filter((n) => n.id !== dragId);
 		if (others.length === 0) return null;
-		if (pinDropIndex < others.length) {
-			return { id: others[pinDropIndex].id, edge: 'before' as const };
+		if (dropIndex < others.length) {
+			return { id: others[dropIndex].id, edge: 'before' as const };
 		}
 		return { id: others[others.length - 1].id, edge: 'after' as const };
 	});
 
-	function pinnedIds(): number[] {
-		return notes.filter((n) => n.pinned).map((n) => n.id);
-	}
-
-	function onPinDragStart(e: PointerEvent, noteId: number) {
-		// Reordering is a server write; there is no offline replay for it.
-		if (!pinDragEnabled) return;
+	function onRowDragStart(e: PointerEvent, noteId: number) {
 		if (e.button !== 0) return;
 
-		const rows = Array.from(
-			noteListEl?.querySelectorAll<HTMLElement>('li.note-item.pinned') ?? []
-		);
+		const rows = Array.from(noteListEl?.querySelectorAll<HTMLElement>('li.note-item') ?? []);
 		const index = rows.findIndex((el) => el.dataset.noteId === String(noteId));
 		if (index < 0 || rows.length < 2) return;
 
 		e.preventDefault();
 		e.stopPropagation();
-		pinRows = rows;
-		pinDragOrigin = index;
-		pinDropIndex = index;
-		pinDragId = noteId;
-		pinLastClientY = e.clientY;
-		pinEdgeScroll = createEdgeAutoScroll({
+		dragRows = rows;
+		dragOrigin = index;
+		dropIndex = index;
+		dragId = noteId;
+		dragLastClientY = e.clientY;
+		dragEdgeScroll = createEdgeAutoScroll({
 			scroller: findScrollParent(rows[index]),
-			getClientY: () => pinLastClientY,
-			onScroll: refreshPinDropTarget,
+			getClientY: () => dragLastClientY,
+			onScroll: refreshDropTarget,
 		});
 		try {
 			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -196,55 +187,88 @@
 	}
 
 	/** Recompute the drop slot from the pointer's last known position. */
-	function refreshPinDropTarget() {
-		pinDropIndex = dropIndexFromY(
-			pinRows.map((el) => {
+	function refreshDropTarget() {
+		dropIndex = dropIndexFromY(
+			dragRows.map((el) => {
 				const r = el.getBoundingClientRect();
 				return { top: r.top, height: r.height };
 			}),
-			pinDragOrigin,
-			pinLastClientY
+			dragOrigin,
+			dragLastClientY
 		);
 	}
 
-	function onPinDragMove(e: PointerEvent) {
-		if (pinDragId === null) return;
+	function onRowDragMove(e: PointerEvent) {
+		if (dragId === null) return;
 		e.preventDefault();
-		pinLastClientY = e.clientY;
-		refreshPinDropTarget();
+		dragLastClientY = e.clientY;
+		refreshDropTarget();
 		// Dragging to the edge of a long list has to scroll it, or only the
-		// pinned notes already on screen would be reachable.
-		pinEdgeScroll?.start();
+		// notes already on screen would be reachable.
+		dragEdgeScroll?.start();
 	}
 
-	function endPinDrag() {
-		pinEdgeScroll?.stop();
-		pinEdgeScroll = null;
-		pinDragId = null;
-		pinDropIndex = -1;
-		pinDragOrigin = -1;
-		pinRows = [];
+	function endRowDrag() {
+		dragEdgeScroll?.stop();
+		dragEdgeScroll = null;
+		dragId = null;
+		dropIndex = -1;
+		dragOrigin = -1;
+		dragRows = [];
 	}
 
-	async function onPinDragEnd(e: PointerEvent) {
-		if (pinDragId === null) return;
+	function onRowDragEnd(e: PointerEvent) {
+		if (dragId === null) return;
 		e.preventDefault();
-		const from = pinDragOrigin;
-		const to = pinDropIndex;
-		endPinDrag();
-		if (to < 0 || to === from) return;
+		const from = dragOrigin;
+		const to = dropIndex;
+		endRowDrag();
+		if (to >= 0) moveStarredNote(from, to);
+	}
 
-		const previous = notes;
-		// Optimistic: the list snaps into place, then the order is persisted.
-		notes = reorderPinned(notes, from, to);
+	/** The keyboard route to the same reorder, from a focused handle. */
+	async function onGripKeydown(e: KeyboardEvent, noteId: number) {
+		if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+		// The page's own arrow shortcut would open the neighbouring note.
+		e.preventDefault();
+		e.stopPropagation();
+		const grip = e.currentTarget as HTMLElement;
+		const from = notes.findIndex((n) => n.id === noteId);
+		moveStarredNote(from, e.key === 'ArrowUp' ? from - 1 : from + 1);
+		// Moving the row in the DOM can drop focus; keep it for the next press.
+		await tick();
+		grip.focus();
+		grip.scrollIntoView?.({ block: 'nearest' });
+	}
+
+	// Saves run one at a time, so quick successive moves can't land out of order.
+	let starOrderSave: Promise<void> = Promise.resolve();
+
+	function moveStarredNote(from: number, to: number) {
+		const moved = reorderStarred(notes, from, to);
+		if (moved === notes) return;
+		notes = moved; // optimistic: the row snaps into place, then it is saved
 		invalidateList(); // in-flight list loads carry the old order
+		const ids = moved.map((n) => n.id);
+		starOrderSave = starOrderSave.then(() => saveStarOrder(ids));
+	}
+
+	async function saveStarOrder(ids: number[]) {
 		try {
-			await api.notes.reorderPins(pinnedIds());
+			await api.notes.reorderStarred(ids);
 		} catch {
-			// Roll back to what the server last told us, then re-fetch so the
-			// list can't drift from the stored order.
-			notes = previous;
-			void loadNotes();
+			// Show what the server still has rather than an order it refused.
+			await loadNotes();
+			return;
+		}
+		const db = await openOwnedCache();
+		if (!db) return;
+		try {
+			await setStarOrder(db, ids);
+		} catch {
+			// The next full list load refreshes the cached positions anyway.
+		} finally {
+			db.close();
 		}
 	}
 
@@ -257,9 +281,9 @@
 	}
 
 	// Resting offsets for the swipe panels, sized to the actions each holds:
-	// pin + star + lock on the left, archive + delete on the right.
+	// star + lock on the left, archive + delete on the right.
 	const SWIPE_BTN_W = 64;
-	const SWIPE_LEFT_REST = SWIPE_BTN_W * 3;
+	const SWIPE_LEFT_REST = SWIPE_BTN_W * 2;
 	const SWIPE_RIGHT_REST = SWIPE_BTN_W * 2;
 
 	function onSwipeMove(e: TouchEvent, noteId: number) {
@@ -296,9 +320,9 @@
 
 	// Pull-to-sync touch handlers
 	function onListTouchStart(e: TouchEvent) {
-		// A pinned note being dragged downwards is a reorder, not a pull —
+		// A starred note being dragged downwards is a reorder, not a pull —
 		// letting both run would drag the sync banner open under the note.
-		if (pinDragId !== null) { pullAtTop = false; return; }
+		if (dragId !== null) { pullAtTop = false; return; }
 		pullStartY = e.touches[0].clientY;
 		pullAtTop = (noteListEl?.scrollTop ?? 0) === 0;
 	}
@@ -306,7 +330,7 @@
 	function onListTouchMove(e: TouchEvent) {
 		// The drag can begin after the touch did (the pointer has to move
 		// before it is a drag), so re-check rather than trusting pullAtTop.
-		if (pinDragId !== null) { pullAtTop = false; pullY = 0; return; }
+		if (dragId !== null) { pullAtTop = false; pullY = 0; return; }
 		if (!pullAtTop) return;
 		const dy = e.touches[0].clientY - pullStartY;
 		if (dy <= 0) { pullY = 0; return; }
@@ -315,7 +339,7 @@
 	}
 
 	async function onListTouchEnd() {
-		if (pinDragId !== null) { pullY = 0; return; }
+		if (dragId !== null) { pullY = 0; return; }
 		if (pullY >= 56) {
 			pullY = 0;
 			await heartbeatSync('manual');
@@ -425,14 +449,10 @@
 	let starredOnly = $state(false);
 
 	/**
-	 * Dragging needs the full pinned set in view. Under a search/tag/starred
-	 * filter the list is a subset, so a drag could only ever express an order
-	 * over the pinned notes that happen to be visible — and reordering is a
-	 * property of the whole list, not of the current view.
+	 * The order belongs to the whole Starred list, so it can only be arranged
+	 * with all of it in view, and saving it needs the server.
 	 */
-	let pinDragEnabled = $derived(
-		isOnline && !search && activeTagId === null && !starredOnly
-	);
+	let canArrange = $derived(starredOnly && isOnline && !search && activeTagId === null);
 	let showTagsPanel = $state(false);
 	// Note action menu
 	let showNoteMenu = $state(false);
@@ -557,6 +577,14 @@
 		};
 	}
 
+	/** Puts a list in the order of the current view. */
+	function sortForView<T extends { starred: boolean; star_order?: number }>(
+		list: T[],
+		updatedAt: (n: T) => string
+	): T[] {
+		return starredOnly ? sortByStarOrder(list, updatedAt) : sortByRecency(list, updatedAt);
+	}
+
 	async function loadFromCache(): Promise<Note[]> {
 		const db = await openOwnedCache();
 		if (!db) return [];
@@ -574,8 +602,7 @@
 				n.title.toLowerCase().includes(term) || n.body.toLowerCase().includes(term)
 			);
 		}
-		// Pinned first in their drag order, then most recently updated.
-		return sortNotes(filtered, (n) => n.local_updated_at).map(cachedToNote);
+		return sortForView(filtered, (n) => n.local_updated_at).map(cachedToNote);
 	}
 
 	/**
@@ -615,13 +642,13 @@
 
 		const toKeep = new Set<number>();
 		let count = 0;
-		// Sort by updated_at DESC then include pinned regardless of rank
+		// Sort by updated_at DESC then include starred regardless of rank
 		const byDate = [...serverNotes].sort(
 			(a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 		);
 		for (const note of byDate) {
 			if (count < OFFLINE_NOTES_COUNT) { toKeep.add(note.id); count++; }
-			if (note.pinned) toKeep.add(note.id); // always cache pinned notes
+			if (note.starred) toKeep.add(note.id); // always cache starred notes
 		}
 
 		for (const note of serverNotes) {
@@ -676,7 +703,7 @@
 		const db = await openOwnedCache();
 		// No usable cache: show the server list as-is rather than overlaying
 		// local content that may not be this user's.
-		if (!db) return sortNotes(serverNotes, (n) => n.updated_at);
+		if (!db) return sortForView(serverNotes, (n) => n.updated_at);
 		const cached = await getAllNotes(db);
 		db.close();
 
@@ -696,19 +723,22 @@
 				const d = dirtyById.get(n.id);
 				if (!d) return n;
 				// The desired local state wins, falling back to the server's for
-				// anything the cache entry doesn't carry. pin_order matters
-				// here: a note pinned offline holds a client-assigned slot the
-				// server hasn't seen, and without it the note would sort by the
-				// server's stale 0 instead of at the top.
+				// anything the cache entry doesn't carry (star_order included:
+				// a note starred offline holds a slot the server hasn't seen).
 				const flags = d.flags_dirty ? noteFlags(d, n) : {};
 				if (!d.is_dirty) return { ...n, ...flags };
 				return { ...n, ...flags, title: d.title, body: d.body, updated_at: d.local_updated_at };
-			});
+			})
+			// Unstarred offline, but the server hasn't been told yet.
+			.filter((n) => !starredOnly || n.starred);
 
-		// Include offline-created notes (not yet on the server) — apply the
-		// same filters the server query applies so the list stays consistent.
+		// Include what the server's answer can't know about yet: offline-created
+		// notes and, in the Starred view, offline stars. Apply the same filters
+		// the server query applies so the list stays consistent.
+		const served = new Set(serverNotes.map((n) => n.id));
 		for (const c of cached) {
-			if (!c.is_new || c.deleted_offline || c.archived_offline) continue;
+			const starredOffline = starredOnly && !!c.flags_dirty && !served.has(c.id);
+			if (!(c.is_new || starredOffline) || c.deleted_offline || c.archived_offline) continue;
 			if (starredOnly && !c.starred) continue;
 			if (activeTagId !== null && !c.tags.some((t) => t.id === activeTagId)) continue;
 			if (search) {
@@ -718,8 +748,7 @@
 			merged.push(cachedToNote(c));
 		}
 
-		// Re-sort: pinned first in their drag order, then most recently updated.
-		return sortNotes(merged, (n) => n.updated_at);
+		return sortForView(merged, (n) => n.updated_at);
 	}
 
 	// Monotonic token guarding the notes list against stale writes. Every new
@@ -1099,6 +1128,27 @@
 		titleInput?.select();
 	}
 
+	/** Back to the unfiltered list. Returns whether there was a filter to clear. */
+	function clearFilters(): boolean {
+		const filtered = !!search || activeTagId !== null || starredOnly || showTagsPanel;
+		search = '';
+		activeTagId = null;
+		starredOnly = false;
+		showTagsPanel = false;
+		return filtered;
+	}
+
+	/** Puts a just-created note at the top of the list and opens it. A filtered
+	 * view would hide it, and with it the editor, so the filter goes. */
+	function showCreatedNote(note: Note) {
+		invalidateList(); // invalidate in-flight list loads that predate the note
+		const wasFiltered = clearFilters();
+		notes = [note, ...notes];
+		selectedId = note.id;
+		noteTags = [];
+		if (wasFiltered) void loadNotes();
+	}
+
 	async function createNoteOffline() {
 		const db = await openOwnedCache();
 		if (!db) { reportOfflineWriteRefused(); return; }
@@ -1107,7 +1157,7 @@
 		const title = defaultNoteTitle();
 		const cached: CachedNote = {
 			id: tempId, title, body: '',
-			starred: false, pinned: false, tags: [],
+			starred: false, tags: [],
 			server_updated_at: now, local_updated_at: now,
 			is_dirty: true, is_new: true,
 		};
@@ -1115,13 +1165,10 @@
 		db.close();
 		const offlineNote: Note = {
 			id: tempId, title, body: '',
-			starred: false, pinned: false, archived: false, locked: false,
+			starred: false, archived: false, locked: false,
 			created_at: now, updated_at: now,
 		};
-		invalidateList(); // invalidate in-flight list loads that predate the note
-		notes = [offlineNote, ...notes];
-		selectedId = tempId;
-		noteTags = [];
+		showCreatedNote(offlineNote);
 		if (isMobile()) { goto(`/notes/${tempId}?new=1`); return; }
 		await focusTitleInput();
 	}
@@ -1134,15 +1181,7 @@
 		}
 		try {
 			const note = await api.notes.create(defaultNoteTitle());
-			invalidateList(); // invalidate in-flight list loads that predate the note
-			const firstUnpinned = notes.findIndex((n) => !n.pinned);
-			if (firstUnpinned === -1) {
-				notes = [...notes, note];
-			} else {
-				notes = [...notes.slice(0, firstUnpinned), note, ...notes.slice(firstUnpinned)];
-			}
-			selectedId = note.id;
-			noteTags = [];
+			showCreatedNote(note);
 			if (isMobile()) { goto(`/notes/${note.id}?new=1`); return; }
 			await focusTitleInput();
 		} catch {
@@ -1158,17 +1197,24 @@
 		showTagPopover = false;
 		showNoteMenu = false;
 		showHeadingsMenu = false;
+		await loadNoteTags(id);
+	}
+
+	/** Loads the open note's tags. A slow answer for a note that is no longer
+	 * open is dropped, so one note never shows another's tags. */
+	async function loadNoteTags(id: number) {
+		const show = (tags: Tag[]) => { if (selectedId === id) noteTags = tags; };
 		try {
-			noteTags = await api.tags.listForNote(id);
+			show(await api.tags.listForNote(id));
 		} catch (err) {
 			// Offline — use the tags cached with the note, if any. A genuine
 			// server rejection still surfaces.
 			if (!(err instanceof OfflineError)) throw err;
 			const db = await openOwnedCache();
-			if (!db) { noteTags = []; return; }
+			if (!db) { show([]); return; }
 			const cached = await getNote(db, id);
 			db.close();
-			noteTags = (cached?.tags ?? []).map((t) => ({ ...t, note_count: 0 }));
+			show((cached?.tags ?? []).map((t) => ({ ...t, note_count: 0 })));
 		}
 	}
 
@@ -1180,9 +1226,7 @@
 		const dup = await api.notes.create((note.title || 'Untitled') + ' (copy)');
 		if (note.body) await api.notes.update(dup.id, { body: note.body });
 		dup.body = note.body;
-		const firstUnpinned = notes.findIndex(n => !n.pinned);
-		notes = firstUnpinned === -1 ? [...notes, dup] : [...notes.slice(0, firstUnpinned), dup, ...notes.slice(firstUnpinned)];
-		selectedId = dup.id;
+		showCreatedNote(dup);
 	}
 
 	function toggleTagsTab() {
@@ -1215,10 +1259,7 @@
 
 	async function goHome() {
 		commitTitleDraft();
-		search = '';
-		activeTagId = null;
-		starredOnly = false;
-		showTagsPanel = false;
+		clearFilters();
 		editorFocused = false;
 		showHeadingsMenu = false;
 		selectedId = null;
@@ -1391,7 +1432,7 @@
 	}
 
 	/**
-	 * Offline fallback shared by the star/pin/lock toggles: flip the flag
+	 * Offline fallback shared by the star/lock toggles: flip the flag
 	 * locally, record the desired state in IndexedDB for sync to reconcile
 	 * on reconnect, and return the toggled note for the caller's list
 	 * update. A genuine server rejection still surfaces.
@@ -1399,18 +1440,12 @@
 	async function toggleFlagOffline(
 		err: unknown,
 		id: number,
-		flag: 'starred' | 'pinned' | 'locked'
+		flag: 'starred' | 'locked'
 	): Promise<Note | null> {
 		if (!(err instanceof OfflineError)) throw err;
 		const note = notes.find((n) => n.id === id);
 		if (!note) return null;
 		const toggled: Note = { ...note, [flag]: !note[flag] };
-		if (flag === 'pinned') {
-			// Online, the server assigns the top slot (MIN(pin_order) - 1) on
-			// pin and clears it on unpin. Offline nothing does, so the note
-			// would keep its stale 0 and sort below notes pinned earlier.
-			toggled.pin_order = toggled.pinned ? nextPinOrder(notes) : 0;
-		}
 		try {
 			await markNoteFlagsOffline(auth.user?.id ?? null, toggled, flag);
 		} catch (e) {
@@ -1423,6 +1458,9 @@
 	}
 
 	async function toggleStar(id: number) {
+		const inStarredList = starredOnly;
+		// Unstarring from the Starred list takes the note out of it.
+		if (inStarredList) id = await finishTitleForNote(id);
 		let updated: Note | null;
 		try {
 			updated = await api.notes.toggleStar(id);
@@ -1430,30 +1468,14 @@
 			updated = await toggleFlagOffline(err, id, 'starred');
 		}
 		if (!updated) return;
+		if (inStarredList && starredOnly && !updated.starred) {
+			removeNoteFromList(updated.id);
+			return;
+		}
 		invalidateList(); // invalidate in-flight list loads carrying the old state
 		notes = notes.map((n) => (n.id === updated.id
 			? preservePendingTitle({ ...updated, title: n.title })
 			: n));
-	}
-
-	async function togglePin(id: number) {
-		let updated: Note | null;
-		try {
-			updated = await api.notes.togglePin(id);
-		} catch (err) {
-			updated = await toggleFlagOffline(err, id, 'pinned');
-		}
-		if (!updated) return;
-		invalidateList(); // invalidate in-flight list loads carrying the old state
-		// A freshly pinned note claims the top slot — server-side when online,
-		// via nextPinOrder when not — so re-sorting on the shared comparator
-		// puts it at the top and leaves the rest as they were.
-		notes = sortNotes(
-			notes.map((n) => (n.id === updated.id
-				? preservePendingTitle({ ...updated, title: n.title })
-				: n)),
-			(n) => n.updated_at
-		);
 	}
 
 	/** Drain the target note's draft/queue before an action can make it read-only
@@ -1487,12 +1509,15 @@
 			: n));
 	}
 
-	/** Remove a note from the visible list after an archive/delete. */
+	/** Remove a note that no longer belongs in the visible list, and open the
+	 * first one left if it was the note on screen. */
 	function removeNoteFromList(id: number) {
 		invalidateList(); // invalidate any in-flight list load fetched pre-removal
 		notes = notes.filter((n) => n.id !== id);
 		if (selectedId === id) {
 			selectedId = notes.length > 0 ? notes[0].id : null;
+			noteTags = [];
+			if (selectedId !== null) void loadNoteTags(selectedId);
 		}
 	}
 
@@ -1560,11 +1585,6 @@
 		removeNoteFromList(id);
 	}
 
-	async function handleLogout() {
-		await auth.logout();
-		goto('/login', { replace: true });
-	}
-
 	async function handleSearch() {
 		await loadNotes();
 		if (notes.length > 0 && !notes.find((n) => n.id === selectedId)) {
@@ -1626,7 +1646,7 @@
 	<!-- Outside .app: that is a row flex container on desktop, where a banner
 	     child would render as a narrow full-height column beside the sidebar
 	     rather than a bar across the top. -->
-	<div class="offline-write-error" role="alert">
+	<div class="top-banner ui-message ui-message-error ui-banner" role="alert">
 		<span>{visibleError}</span>
 		<button onclick={() => { offlineWriteError = null; actionError = null; }} aria-label="Dismiss">
 			<X size={14} />
@@ -1640,74 +1660,71 @@
 	<aside class="sidebar" style:width={isMobileLayout ? undefined : `${sidebarWidth}px`}>
 		<!-- Desktop header -->
 		<header class="sidebar-header">
-			<a href="/" class="wordmark app-name" onclick={(e) => { e.preventDefault(); void goHome(); }}>Crapnote<span class="wordmark-dot" aria-hidden="true"></span></a>
+			<a href="/" class="ui-title app-name" onclick={(e) => { e.preventDefault(); void goHome(); }}>Crapnote<span class="ui-dot" aria-hidden="true"></span></a>
 			{#if !isOnline}
 				<div class="offline-row">
-					<span class="offline-badge" title="You are offline — changes will sync when reconnected">Offline</span>
+					<span class="ui-pill ui-pill-warn" title="You are offline — changes will sync when reconnected">Offline</span>
 				</div>
 			{/if}
 			{#if selectedId}
-				<button class="hdr-btn mobile-show-editor" onclick={() => goto(`/notes/${selectedId}`)} title="View note" aria-label="View note">
+				<button class="ui-icon-btn mobile-show-editor" onclick={() => goto(`/notes/${selectedId}`)} title="View note" aria-label="View note">
 					<ChevronRight size={18} />
 				</button>
 			{/if}
-			<button class="hdr-btn new-btn" onclick={newNote} title="New note" aria-label="New note">
-				<Plus size={16} />
-			</button>
 			{#if !isMobileLayout}
-				<button class="hdr-btn sidebar-hide-btn" onclick={() => setSidebarHidden(true)} title="Hide sidebar" aria-label="Hide sidebar">
+				<button class="ui-icon-btn" onclick={() => setSidebarHidden(true)} title="Hide sidebar" aria-label="Hide sidebar">
 					<span class="sidebar-hide-icon"><ChevronRight size={16} /></span>
 				</button>
 			{/if}
+			<button class="ui-btn ui-btn-primary new-btn" onclick={newNote} title="New note" aria-label="New note">
+				<Plus size={18} />
+			</button>
 		</header>
 
 		<!-- Mobile header (wordmark row + search + tabs) — only rendered on mobile -->
 		{#if isMobileLayout}
 		<div class="mob-header">
 			<div class="mob-header-row">
-				<a href="/" class="mob-wordmark" onclick={(e) => { e.preventDefault(); void goHome(); }}>
-					Crapnote<span class="mob-wordmark-dot" aria-hidden="true">.</span>
-				</a>
-				<button class="mob-new-btn" onclick={newNote} aria-label="New note">
+				<a href="/" class="ui-title mob-wordmark" onclick={(e) => { e.preventDefault(); void goHome(); }}>Crapnote<span class="ui-dot" aria-hidden="true"></span></a>
+				<button class="ui-btn ui-btn-primary new-btn" onclick={newNote} aria-label="New note">
 					<Plus size={20} />
 				</button>
 			</div>
-			<div class="mob-search-bar">
-				<Search size={16} class="mob-search-icon" aria-hidden="true" />
+			<div class="ui-search">
+				<Search size={16} aria-hidden="true" />
 				<input
 					type="search"
-					class="mob-search-input"
 					placeholder="Search {notes.length} notes"
 					bind:this={searchInput}
 					bind:value={search}
 					oninput={handleSearch}
 				/>
 				{#if search}
-					<button class="mob-search-clear" onclick={() => { search = ''; void handleSearch(); }} aria-label="Clear search">
+					<button onclick={() => { search = ''; void handleSearch(); }} aria-label="Clear search">
 						<X size={14} />
 					</button>
 				{/if}
 			</div>
 			<div class="mob-tabs" role="group" aria-label="Filter notes">
 				<button
-					class={['mob-tab', { 'mob-tab-active': !starredOnly && !showTagsPanel }]}
+					class={['pane-tab', { 'pane-tab-active': !starredOnly && !showTagsPanel }]}
 					onclick={() => { applyFilter(activeTagId !== null ? null : null, false); showTagsPanel = false; }}
-				>ALL</button>
+				>All</button>
 				<button
-					class={['mob-tab', { 'mob-tab-active': starredOnly }]}
+					class={['pane-tab', { 'pane-tab-active': starredOnly }]}
 					onclick={() => { toggleStarFilter(); showTagsPanel = false; }}
-				>STARRED</button>
+				>Starred</button>
 				<button
-					class={['mob-tab', { 'mob-tab-active': showTagsPanel }]}
+					class={['pane-tab', { 'pane-tab-active': showTagsPanel }]}
 					onclick={toggleTagsTab}
-				>TAGS</button>
+				>Tags</button>
 			</div>
 		</div>
 		{/if}
 
 		<!-- Desktop search -->
-		<div class="search-box">
-			<Search size={13} />
+		<div class="search-box ui-search">
+			<Search size={14} aria-hidden="true" />
 			<input
 				type="search"
 				placeholder="Search {notes.length} notes"
@@ -1715,7 +1732,7 @@
 				bind:value={search}
 				oninput={handleSearch}
 			/>
-			<span class="search-shortcut" aria-hidden="true">{modKey}K</span>
+			<span class="ui-kbd" aria-hidden="true">{modKey}K</span>
 		</div>
 
 		<!-- Desktop pane switcher -->
@@ -1742,7 +1759,7 @@
 				{const c = $derived(tagColor(activeTag))}
 				<div class="filter-capsule-row">
 					<span class="filter-capsule">
-						<span class="filter-capsule-dot" style="background:{c.text}"></span>
+						<span class="filter-capsule-dot" style="background:color-mix(in srgb, {c.text} 50%, {c.bg})"></span>
 						<span class="filter-capsule-name">{activeTag.name}</span>
 						<button class="filter-capsule-clear" onclick={() => { applyFilter(null, starredOnly); }} aria-label="Clear filter">×</button>
 					</span>
@@ -1753,14 +1770,14 @@
 		{#if showTagsPanel}
 			<!-- Tags panel — shared desktop + mobile but styled differently -->
 			<div class="tag-panel" role="group" aria-label="Tag filters">
-				<p class="tag-panel-header">Filter by tag</p>
+				<p class="tag-panel-header ui-label">Filter by tag</p>
 				{#each visibleTags as tag (tag.id)}
 					{const c = $derived(tagColor(tag))}
 					<button
 						class={['tag-panel-item', { 'tag-panel-active': activeTagId === tag.id }]}
 						onclick={() => { applyFilter(tag.id, false); showTagsPanel = false; }}
 					>
-						<span class="tag-dot" style="background:{c.text}"></span>
+						<span class="tag-dot" style="background:color-mix(in srgb, {c.text} 50%, {c.bg})"></span>
 						<span class="tag-panel-name">{tag.name}</span>
 						<span class="tag-panel-count">{tag.note_count}</span>
 					</button>
@@ -1798,27 +1815,26 @@
 				<li
 					class={['note-item', {
 						selected: note.id === selectedId,
-						pinned: note.pinned,
-						'pin-draggable': note.pinned && pinDragEnabled,
-						'pin-dragging': pinDragId === note.id,
-						'pin-drop-before': pinDropTarget?.id === note.id && pinDropTarget.edge === 'before',
-						'pin-drop-after': pinDropTarget?.id === note.id && pinDropTarget.edge === 'after',
+						arrangeable: canArrange,
+						'row-dragging': dragId === note.id,
+						'row-drop-before': dropTarget?.id === note.id && dropTarget.edge === 'before',
+						'row-drop-after': dropTarget?.id === note.id && dropTarget.edge === 'after',
 					}]}
 					data-note-id={note.id}
 					style="--swipe-x: {swipeX[note.id] ?? 0}px"
 				>
-					{#if note.pinned && pinDragEnabled && (swipeX[note.id] ?? 0) === 0}
-						<!-- Only pinned notes reorder by hand; the rest follow last touch. -->
+					{#if canArrange && (swipeX[note.id] ?? 0) === 0}
 						<span
-							class="pin-drag-handle"
+							class="row-grip"
 							role="button"
-							tabindex="-1"
+							tabindex="0"
 							title="Drag to reorder"
-							aria-label="Reorder pinned note {note.title || 'Untitled'}"
-							onpointerdown={(e) => onPinDragStart(e, note.id)}
-							onpointermove={onPinDragMove}
-							onpointerup={(e) => void onPinDragEnd(e)}
-							onpointercancel={endPinDrag}
+							aria-label="Move {note.title || 'Untitled'}. Use the up and down arrow keys."
+							onkeydown={(e) => void onGripKeydown(e, note.id)}
+							onpointerdown={(e) => onRowDragStart(e, note.id)}
+							onpointermove={onRowDragMove}
+							onpointerup={onRowDragEnd}
+							onpointercancel={endRowDrag}
 						>
 							<GripVertical size={16} aria-hidden="true" />
 						</span>
@@ -1826,14 +1842,6 @@
 
 					<!-- Mobile swipe action panels -->
 					<div class={['mob-swipe-left', { 'mob-swipe-visible': (swipeX[note.id] ?? 0) > 4 }]}>
-						<button
-							class="mob-swipe-btn mob-swipe-pin"
-							onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void togglePin(note.id); }}
-							aria-label="{note.pinned ? 'Unpin' : 'Pin'} note"
-						>
-							<Pin size={20} aria-hidden="true" />
-							<span>{note.pinned ? 'Unpin' : 'Pin'}</span>
-						</button>
 						<button
 							class="mob-swipe-btn mob-swipe-star"
 							onclick={(e) => { e.stopPropagation(); resetSwipe(note.id); void toggleStar(note.id); }}
@@ -1891,21 +1899,17 @@
 							<div class="note-row-top">
 								<span class={['note-title', { untitled: !note.title }]}>{note.title || 'Untitled'}</span>
 								<span class="note-meta-icons">
-									{#if note.pinned}
-										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void togglePin(note.id); }} title="Unpin" aria-label="Unpin"><Pin size={11} /></button>
-									{/if}
 									{#if note.starred}
-										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void toggleStar(note.id); }} title="Unstar" aria-label="Unstar"><Star size={11} /></button>
+										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void toggleStar(note.id); }} title="Unstar" aria-label="Unstar"><Star size={12} fill="currentColor" /></button>
 									{/if}
 									{#if note.locked}
-										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void toggleLock(note.id); }} title="Unlock" aria-label="Unlock"><Lock size={11} /></button>
+										<button class="meta-icon-btn" onclick={(e) => { e.stopPropagation(); void toggleLock(note.id); }} title="Unlock" aria-label="Unlock"><Lock size={12} /></button>
 									{/if}
 									{#if !isOnline && noteHasImages(note.body)}
 										<span title="Images unavailable offline"><ImageOff size={11} /></span>
 									{/if}
 								</span>
 							</div>
-							<!-- Desktop: just date. Mobile: preview + date -->
 							{#if preview.length}
 								<span class="note-preview">{#each preview as seg}{#if seg.link}<span class={['preview-link', { 'preview-bold': seg.bold }]}>{seg.text}</span>{:else if seg.bold}<span class="preview-bold">{seg.text}</span>{:else}{seg.text}{/if}{/each}</span>
 							{/if}
@@ -1915,17 +1919,14 @@
 						</div>
 						<div class="note-hover-actions">
 							{#if !note.starred}
-								<button class="act-btn" onclick={() => void toggleStar(note.id)} title="Star"><Star size={12} /></button>
-							{/if}
-							{#if !note.pinned}
-								<button class="act-btn" onclick={() => void togglePin(note.id)} title="Pin"><Pin size={12} /></button>
+								<button class="act-btn" onclick={() => void toggleStar(note.id)} title="Star" aria-label="Star"><Star size={14} /></button>
 							{/if}
 							{#if !note.locked}
-								<button class="act-btn" onclick={() => void toggleLock(note.id)} title="Lock"><LockOpen size={12} /></button>
+								<button class="act-btn" onclick={() => void toggleLock(note.id)} title="Lock" aria-label="Lock"><LockOpen size={14} /></button>
 							{/if}
 							{#if canArchiveOrDelete(note)}
-								<button class="act-btn" onclick={() => void archiveNote(note.id)} title="Move to archive" aria-label="Move to archive"><Archive size={12} /></button>
-								<button class="act-btn danger" onclick={() => void deleteNote(note.id)} title="Delete" aria-label="Delete"><Trash2 size={12} /></button>
+								<button class="act-btn" onclick={() => void archiveNote(note.id)} title="Move to archive" aria-label="Move to archive"><Archive size={14} /></button>
+								<button class="act-btn danger" onclick={() => void deleteNote(note.id)} title="Delete" aria-label="Delete"><Trash2 size={14} /></button>
 							{/if}
 						</div>
 					</div>
@@ -1933,13 +1934,15 @@
 			{/each}
 			{#if notes.length === 0}
 				{#if starredOnly}
-					<li class="mob-empty-state">
-						<div class="mob-empty-icon"><Star size={28} aria-hidden="true" /></div>
-						<p class="mob-empty-title">No starred notes yet</p>
-						<p class="mob-empty-sub">Star a note to find it here quickly.</p>
+					<li class="ui-empty">
+						<Star size={28} aria-hidden="true" />
+						<p class="ui-heading">No starred notes yet</p>
+						<p>Star a note to find it here quickly.</p>
 					</li>
+				{:else if search}
+					<li class="ui-empty"><p>No notes match “{search}”.</p></li>
 				{:else}
-					<li class="empty">No notes yet.</li>
+					<li class="ui-empty"><p>No notes yet.</p></li>
 				{/if}
 			{/if}
 		</ul>
@@ -1983,25 +1986,19 @@
 		<!-- Desktop sidebar bottom -->
 		<div class="sidebar-bottom">
 			<span class="sidebar-user">{auth.user?.username ?? ''}</span>
-			<div class="bottom-actions">
-				<button
-					type="button"
-					class={['bottom-btn', {
-						'sync-unsynced': syncStatus === 'unsynced' || syncStatus === 'unknown',
-						'sync-syncing': syncStatus === 'syncing',
-					}]}
-					title={syncTooltip}
-					aria-label={syncTooltip}
-					disabled={syncStatus === 'syncing' || !isOnline}
-					onclick={manualSync}
-				>
-					{#if syncStatus === 'synced'}<CheckCircle2 size={14} />{:else}<CloudUpload size={14} />{/if}
-				</button>
-				<a href="/archive" class="bottom-btn" title="Archive"><Archive size={15} /></a>
-				<a href="/trash" class="bottom-btn" title="Trash"><Trash2 size={15} /></a>
-				<a href="/settings" class="bottom-btn" title="Settings"><Settings size={15} /></a>
-				<button class="bottom-btn" onclick={handleLogout} title="Log out"><LogOut size={15} /></button>
-			</div>
+			<button
+				type="button"
+				class={['sync-btn', {
+					'sync-unsynced': syncStatus === 'unsynced' || syncStatus === 'unknown',
+				}]}
+				title={syncTooltip}
+				aria-label={syncTooltip}
+				disabled={syncStatus === 'syncing' || !isOnline}
+				onclick={manualSync}
+			>
+				{#if syncStatus === 'synced'}<CheckCircle2 size={14} />{:else}<CloudUpload size={14} />{/if}
+				<span aria-hidden="true">{syncStatus === 'synced' ? 'Synced' : syncStatus === 'syncing' ? 'Syncing…' : 'Not synced'}</span>
+			</button>
 		</div>
 	</aside>
 	{#if !isMobileLayout}
@@ -2024,7 +2021,7 @@
 	{/if}
 
 	{#if !isMobileLayout && sidebarHidden}
-		<button class="sidebar-show-btn" onclick={() => setSidebarHidden(false)} title="Show sidebar" aria-label="Show sidebar">
+		<button class="ui-icon-btn sidebar-show-btn" onclick={() => setSidebarHidden(false)} title="Show sidebar" aria-label="Show sidebar">
 			<ChevronRight size={18} />
 		</button>
 	{/if}
@@ -2050,7 +2047,7 @@
 							<button class={['tb-btn tb-h-toggle', { 'tb-btn-active': activeFormats.heading !== null }]} onclick={() => (showHeadingsMenu = !showHeadingsMenu)} title="Headings" aria-label="Headings" aria-expanded={showHeadingsMenu} aria-pressed={activeFormats.heading !== null}>H{activeFormats.heading ?? ''}</button>
 							{#if showHeadingsMenu}
 								<div class="heading-menu-backdrop" onclick={() => (showHeadingsMenu = false)} role="presentation"></div>
-								<div class="heading-menu">
+								<div class="heading-menu ui-popover">
 									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 1 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 1); showHeadingsMenu = false; }} title="Heading 1" aria-pressed={activeFormats.heading === 1}>H1</button>
 									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 2 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 2); showHeadingsMenu = false; }} title="Heading 2" aria-pressed={activeFormats.heading === 2}>H2</button>
 									<button class={['tb-btn tb-h-btn', { 'tb-btn-active': activeFormats.heading === 3 }]} onclick={() => { cmd(wrapInHeadingCommand.key as CmdKey<unknown>, 3); showHeadingsMenu = false; }} title="Heading 3" aria-pressed={activeFormats.heading === 3}>H3</button>
@@ -2065,9 +2062,9 @@
 							<button class={['tb-btn', { 'tb-btn-active': activeFormats.link }]} onclick={openLinkDialog} title="Insert link (Ctrl+K)" aria-pressed={activeFormats.link}><Link size={16} /></button>
 							{#if showLinkDialog}
 								<div class="link-dialog-backdrop" onclick={() => (showLinkDialog = false)} role="presentation"></div>
-								<div class="link-dialog" role="dialog" aria-label="Insert link">
-									<input class="link-dialog-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
-									<button class="link-dialog-btn" onclick={applyLink}>Apply</button>
+								<div class="link-dialog ui-popover" role="dialog" aria-label="Insert link">
+									<input class="ui-input" type="url" placeholder="https://…" bind:value={linkDialogHref} onkeydown={linkInputKeydown} {@attach focusInput} />
+									<button class="ui-btn ui-btn-primary" onclick={applyLink}>Apply</button>
 								</div>
 							{/if}
 						</div>
@@ -2095,10 +2092,7 @@
 							<button class="tb-btn" onclick={() => (showNoteMenu = !showNoteMenu)} title="More actions" aria-label="More actions"><MoreHorizontal size={16} /></button>
 							{#if showNoteMenu}
 								<div class="note-menu-backdrop" onclick={() => (showNoteMenu = false)} role="presentation"></div>
-								<div class="note-menu" role="menu">
-									<button class="note-menu-item" role="menuitem" onclick={() => { togglePin(selectedNote.id); showNoteMenu = false; }}>
-										<Pin size={13} />{selectedNote.pinned ? 'Unpin note' : 'Pin note'}
-									</button>
+								<div class="note-menu ui-popover" role="menu">
 									<button class="note-menu-item" role="menuitem" onclick={() => duplicateNote(selectedNote.id)}>
 										<Plus size={13} />Duplicate note
 									</button>
@@ -2150,11 +2144,11 @@
 					{/if}
 				</span>
 				<span class="status-tags">
-					<span class="status-tags-label">Tags</span>
+					<span class="ui-label">Tags</span>
 					{#each noteTags as tag (tag.id)}
 						{const c = $derived(tagColor(tag))}
 						<button class="note-tag-chip" onclick={() => { const newId = activeTagId === tag.id ? null : tag.id; applyFilter(newId, starredOnly); if (newId !== null) showTagsPanel = true; }} title="Filter by {tag.name}">
-							<span class="status-tag-dot" style="background:{c.text}"></span>
+							<span class="status-tag-dot" style="background:color-mix(in srgb, {c.text} 50%, {c.bg})"></span>
 							<span class="status-tag-word">{tag.name}</span>
 						</button>
 					{/each}
@@ -2162,13 +2156,13 @@
 						<button class="status-add-tag" onclick={() => (showTagPopover = !showTagPopover)} title="Tags">+ add tag</button>
 						{#if showTagPopover}
 							<div class="tag-popover-backdrop" onclick={() => (showTagPopover = false)} role="presentation"></div>
-							<div class="tag-popover">
-								<p class="popover-label">Tags</p>
+							<div class="tag-popover ui-popover">
+								<p class="popover-label ui-label">Tags</p>
 								{#each visibleTags as tag (tag.id)}
 									{const c = $derived(tagColor(tag))}
 									<label class="popover-item">
 										<input type="checkbox" checked={!!noteTags.find(t => t.id === tag.id)} onchange={() => toggleTag(tag)} />
-										<span class="popover-tag-dot" style="background:{c.text}"></span>
+										<span class="popover-tag-dot" style="background:color-mix(in srgb, {c.text} 50%, {c.bg})"></span>
 										{tag.name}
 									</label>
 								{/each}
@@ -2179,13 +2173,13 @@
 							</div>
 						{/if}
 					</div>
-					<span class="status-shortcut" aria-hidden="true">{shortcuts.displayCombo(shortcuts.get('open-tags'))}</span>
+					<span class="ui-kbd" aria-hidden="true">{shortcuts.displayCombo(shortcuts.get('open-tags'))}</span>
 				</span>
 			</div>
 		{:else}
-			<div class="empty-state">
+			<div class="empty-state ui-empty">
 				<p>Select a note or create a new one.</p>
-				<button onclick={newNote}><Plus size={16} /> New note</button>
+				<button class="ui-btn ui-btn-primary" onclick={newNote}><Plus size={16} /> New note</button>
 			</div>
 		{/if}
 	</main>
@@ -2207,9 +2201,10 @@
 	.sidebar {
 		width: 300px;
 		min-width: 220px;
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
-		border-right: 1px solid var(--border);
+		border-right: var(--edge) solid var(--border);
 		background: var(--bg-alt);
 		flex-shrink: 0;
 		overflow: hidden;
@@ -2236,188 +2231,89 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 1.25rem 1.25rem 0.75rem;
+		gap: 0.25rem;
+		padding: 1rem 0.875rem 0.75rem 1.125rem;
 		flex-shrink: 0;
 	}
 
-	/* Wordmark */
-	.wordmark {
-		font-family: var(--serif);
-		font-weight: 800;
-		font-size: 1.5rem;
-		letter-spacing: -0.04em;
-		line-height: 1;
-		color: var(--text);
-		text-decoration: none;
-		display: inline-flex;
-		align-items: baseline;
-		margin-right: auto;
-	}
-	.wordmark-dot {
-		display: inline-block;
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: var(--accent);
-		margin-left: 3px;
-		margin-bottom: 1px;
-	}
+
+	.sidebar-header .ui-title { margin-right: auto; }
 
 	.offline-row {
 		order: 2;
 		flex-basis: 100%;
 	}
 
-	.offline-badge {
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		padding: 0.1rem 0.4rem;
-		background: #fef3c7;
-		color: #92400e;
-		border: 1px solid #fde68a;
-	}
 
 	/* Pinned across the top of the window so a refused offline save cannot be
 	   missed, and so it does not have to fit either the desktop row layout or
 	   the mobile column one. */
-	.offline-write-error {
+	.top-banner {
 		position: fixed;
 		top: 0;
 		left: 0;
 		right: 0;
 		z-index: 100;
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		background: #fee2e2;
-		color: #991b1b;
-		border-bottom: 1px solid #fecaca;
-		font-size: 0.8rem;
 	}
 
-	.offline-write-error button {
-		margin-left: auto;
-		background: none;
-		border: none;
-		color: inherit;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-	}
 
-	.hdr-btn {
-		background: none;
-		border: none;
-		cursor: pointer;
-		color: var(--text-3);
-		padding: 0.25rem;
-		display: flex;
-		align-items: center;
-	}
-	.hdr-btn:hover { color: var(--text); }
-	.sidebar-hide-btn { flex-shrink: 0; }
 	.sidebar-hide-icon { display: flex; transform: rotate(180deg); }
 
 	.sidebar-show-btn {
 		position: absolute;
-		top: 0.4rem;
-		left: 0.4rem;
+		top: 0.375rem;
+		left: 0.625rem;
 		z-index: 10;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 30px;
-		height: 30px;
-		padding: 0;
-		border: 1px solid var(--border);
-		border-radius: 3px;
-		background: var(--bg-toolbar);
-		color: var(--text-3);
-		cursor: pointer;
 	}
-	.sidebar-show-btn:hover { color: var(--text); background: var(--bg-hover); }
 
 	.new-btn {
-		width: 26px;
-		height: 26px;
-		border: 1px solid var(--border);
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-3);
-		background: transparent;
-		cursor: pointer;
+		width: 2rem;
+		min-height: 2rem;
 		padding: 0;
+		margin-left: 0.25rem;
 	}
-	.new-btn:hover { color: var(--text); border-color: var(--text-3); }
 
 	/* Search */
 	.search-box {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0 1.25rem 0.75rem;
-		color: var(--text-4);
-		border-bottom: 1px solid var(--border);
+		margin: 0 1rem 0.375rem;
 		flex-shrink: 0;
-	}
-	.search-box input {
-		flex: 1;
-		border: none;
-		background: none;
-		font-size: 0.8125rem;
-		font-family: var(--sans);
-		outline: none;
-		color: var(--text);
-	}
-	.search-box input::placeholder { color: var(--text-4); }
-	.search-shortcut {
-		font-size: 0.625rem;
-		color: var(--text-4);
-		background: var(--bg-hover);
-		border: 1px solid var(--border);
-		padding: 0.1rem 0.3rem;
-		border-radius: 2px;
-		flex-shrink: 0;
-		font-family: var(--mono);
 	}
 
 	/* Pane switcher */
 	.pane-switcher {
 		display: flex;
 		align-items: center;
-		padding: 0 1.25rem;
+		gap: 1.25rem;
+		padding: 0 1.125rem;
 		border-bottom: 1px solid var(--border);
 		flex-shrink: 0;
 	}
 	.pane-tab {
 		font-family: var(--sans);
-		font-size: 0.6875rem;
-		font-weight: 500;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: var(--text-4);
+		font-size: 0.75rem;
+		font-weight: 600;
+		line-height: 1.2;
+		text-transform: var(--label-case);
+		letter-spacing: var(--label-track);
+		color: var(--text-3);
 		background: none;
 		border: none;
 		border-bottom: 2px solid transparent;
-		padding: 0.6rem 0;
-		margin-right: 1.25rem;
+		margin-bottom: -1px;
+		padding: 0.625rem 0 0.5rem;
 		cursor: pointer;
-		display: inline-flex;
-		align-items: center;
 	}
-	.pane-tab:last-child { margin-right: 0; }
-	.pane-tab:hover { color: var(--text-2); }
-	.pane-tab-active { color: var(--text) !important; border-bottom-color: var(--accent); }
+	.pane-tab:hover {
+		color: var(--text);
+	}
+	.pane-tab-active {
+		color: var(--text);
+		border-bottom-color: var(--accent);
+	}
 
 	/* Filter capsule (shown below tabs when tag filter is active) */
 	.filter-capsule-row {
-		padding: 0.5rem 1.25rem;
+		padding: 0.5rem 1.125rem;
 		flex-shrink: 0;
 	}
 	.filter-capsule {
@@ -2425,14 +2321,13 @@
 		align-items: center;
 		gap: 0.375rem;
 		font-family: var(--sans);
-		font-size: 0.6875rem;
+		font-size: 0.75rem;
 		font-weight: 500;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
 		color: var(--text-2);
 		background: var(--bg-hover);
 		border: 1px solid var(--border-md);
-		padding: 0.2rem 0.375rem 0.2rem 0.5rem;
+		border-radius: var(--radius-round);
+		padding: 0.125rem 0.375rem 0.125rem 0.5rem;
 	}
 	.filter-capsule-dot {
 		width: 6px;
@@ -2444,7 +2339,7 @@
 		background: none;
 		border: none;
 		cursor: pointer;
-		color: var(--text-4);
+		color: var(--text-3);
 		font-size: 1rem;
 		line-height: 1;
 		padding: 0 0.1rem;
@@ -2462,21 +2357,14 @@
 		flex-direction: column;
 	}
 	.tag-panel-header {
-		font-family: var(--sans);
-		font-size: 0.625rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.1em;
-		color: var(--text-4);
-		padding: 0.75rem 1.25rem 0.375rem;
-		margin: 0;
+		padding: 0.875rem 1.125rem 0.375rem;
 	}
 	.tag-panel-item {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
 		width: 100%;
-		padding: 0.4rem 1.25rem;
+		padding: 0.4rem 1.125rem;
 		font-family: var(--sans);
 		font-size: 0.875rem;
 		color: var(--text-2);
@@ -2486,11 +2374,14 @@
 		text-align: left;
 	}
 	.tag-panel-item:hover { background: var(--bg-hover); }
-	.tag-panel-active { color: var(--text) !important; background: var(--bg-alt) !important; }
+	.tag-panel-active {
+		color: var(--text);
+		background: var(--bg-select);
+	}
 	.tag-panel-name { flex: 1; min-width: 0; }
 	.tag-panel-count {
 		font-size: 0.75rem;
-		color: var(--text-4);
+		color: var(--text-3);
 		font-family: var(--mono);
 		flex-shrink: 0;
 	}
@@ -2498,8 +2389,8 @@
 		display: flex;
 		align-items: center;
 		gap: 0.375rem;
-		padding: 0.4rem 1.25rem 0.75rem;
-		color: var(--text-4);
+		padding: 0.4rem 1.125rem 0.75rem;
+		color: var(--text-3);
 	}
 	.tag-panel-new-plus {
 		font-size: 0.875rem;
@@ -2515,7 +2406,7 @@
 		flex: 1;
 		padding: 0;
 	}
-	.tag-panel-new-input::placeholder { color: var(--text-4); }
+	.tag-panel-new-input::placeholder { color: var(--text-3); }
 	.tag-dot {
 		display: inline-block;
 		width: 6px;
@@ -2534,7 +2425,7 @@
 		overflow-x: hidden;
 		list-style: none;
 		margin: 0;
-		padding: 0.375rem 0;
+		padding: 0;
 		scrollbar-gutter: stable;
 		scrollbar-width: thin;
 		scrollbar-color: transparent transparent;
@@ -2545,16 +2436,21 @@
 	.note-list::-webkit-scrollbar-track { background: transparent; }
 	.note-list:hover { scrollbar-color: var(--border-md) transparent; }
 	.note-list:hover::-webkit-scrollbar-thumb { background: var(--border-md); }
-	.note-list:focus { outline: none; }
+	.note-list:focus {
+		outline: none;
+	}
 
 	.note-item {
 		position: relative;
-		margin-bottom: 1px;
+		border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 	}
-	.note-item.selected { background: var(--bg-select); box-shadow: inset 2px 0 0 var(--accent); }
+	.note-item.selected {
+		background: var(--bg-select);
+		box-shadow: inset 3px 0 0 var(--accent);
+	}
 
-	/* ── Pinned-note drag reordering ── */
-	.pin-drag-handle {
+	/* ── Arranging the Starred list ── */
+	.row-grip {
 		position: absolute;
 		left: 2px;
 		top: 0.625rem;
@@ -2564,7 +2460,7 @@
 		justify-content: center;
 		width: 16px;
 		height: 22px;
-		color: var(--text-4);
+		color: var(--text-3);
 		opacity: 0;
 		cursor: grab;
 		/* Claim the gesture so a touch-drag reorders instead of scrolling. */
@@ -2572,23 +2468,23 @@
 		transition: opacity 0.12s;
 	}
 	/* Widen the hit area without moving the grip. */
-	.pin-drag-handle::after {
+	.row-grip::after {
 		content: '';
 		position: absolute;
 		inset: -12px -8px;
 	}
-	.note-item.pinned:hover .pin-drag-handle,
-	.note-item.pin-dragging .pin-drag-handle { opacity: 0.6; }
-	.pin-drag-handle:active { cursor: grabbing; opacity: 0.9; }
+	.note-item:hover .row-grip,
+	.note-item.row-dragging .row-grip { opacity: 0.6; }
+	.row-grip:active { cursor: grabbing; opacity: 0.9; }
 	/* Touch devices never hover, so a hover-only grip would be undraggable. */
 	@media (hover: none) {
-		.pin-drag-handle { opacity: 0.55; }
+		.row-grip { opacity: 0.55; }
 	}
 
-	.note-item.pin-dragging { opacity: 0.45; }
+	.note-item.row-dragging { opacity: 0.45; }
 
-	.note-item.pin-drop-before::before,
-	.note-item.pin-drop-after::after {
+	.note-item.row-drop-before::before,
+	.note-item.row-drop-after::after {
 		content: '';
 		position: absolute;
 		left: 0;
@@ -2599,8 +2495,8 @@
 		pointer-events: none;
 		z-index: 3;
 	}
-	.note-item.pin-drop-before::before { top: -1px; }
-	.note-item.pin-drop-after::after { bottom: -1px; }
+	.note-item.row-drop-before::before { top: -1px; }
+	.note-item.row-drop-after::after { bottom: -1px; }
 	.note-item:not(.selected):hover { background: var(--bg-hover); }
 
 	.note-btn {
@@ -2609,7 +2505,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		padding: 0.6875rem calc(1.25rem - 5px) 0.5rem 1.25rem;
+		padding: 0.625rem calc(1.125rem - 5px) 0.5625rem 1.125rem;
 		background: none;
 		border: none;
 		cursor: pointer;
@@ -2626,99 +2522,117 @@
 	.note-title {
 		flex: 1;
 		font-family: var(--serif);
-		font-size: 1.1rem;
-		font-weight: 600;
-		line-height: 1.25;
+		font-size: var(--row-title);
+		font-weight: var(--heading-weight);
+		letter-spacing: var(--heading-track);
+		line-height: 1.3;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--text);
 	}
-	.note-title.untitled { color: var(--text-4); font-style: italic; }
+	.note-title.untitled {
+		color: var(--text-3);
+		font-style: italic;
+	}
 
 	.note-meta-icons {
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		color: var(--text-4);
+		gap: 0.25rem;
+		height: 1.375rem;
+		color: var(--text-3);
 		flex-shrink: 0;
-		margin-top: 1px;
 	}
 
 	.meta-icon-btn {
 		background: none;
 		border: none;
-		padding: 0;
+		padding: 0.125rem;
 		cursor: pointer;
 		display: inline-flex;
-		color: var(--text-4);
-		line-height: 1;
+		color: var(--accent-tx);
 	}
 	.note-date {
-		font-size: 0.6875rem;
-		color: var(--text-4);
+		font-size: 0.71875rem;
+		line-height: 1.5;
+		color: var(--text-3);
 		font-family: var(--sans);
 		font-variant-numeric: tabular-nums;
-		margin-top: 0.2rem;
-		padding-left: 0;
+		margin-top: 0.1875rem;
 	}
 
 	.note-hover-actions {
+		/* Over the end of the date line, so a row is no taller for having them. */
+		position: absolute;
+		right: 0.625rem;
+		bottom: 0.25rem;
 		display: flex;
-		gap: 1px;
-		padding: 0.125rem calc(1.25rem - 5px) 0.375rem 1.25rem;
 		opacity: 0;
 		transition: opacity 0.1s;
 	}
-	.note-item:hover .note-hover-actions { opacity: 1; }
+	.note-item:hover .note-hover-actions,
+	.note-hover-actions:focus-within { opacity: 1; }
 
 	.act-btn {
-		background: none;
-		border: none;
-		cursor: pointer;
-		padding: 0.2rem 0.3rem;
-		color: var(--text-4);
 		display: flex;
 		align-items: center;
-		border-radius: 2px;
+		justify-content: center;
+		width: 1.625rem;
+		height: 1.625rem;
+		padding: 0;
+		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--text-3);
+		cursor: pointer;
 	}
-	.act-btn:hover { background: var(--border); color: var(--text-2); }
+	.act-btn:hover {
+		background: color-mix(in srgb, var(--text) 10%, transparent);
+		color: var(--text);
+	}
 	.act-btn.danger:hover { color: var(--danger); background: var(--danger-bg); }
 
-	.empty { padding: 1.5rem 1rem; color: var(--text-4); font-size: 0.8125rem; text-align: center; }
 
 	/* ─── Sidebar bottom ─────────────────────────────────── */
 	.sidebar-bottom {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.625rem 1rem;
+		gap: 0.5rem;
+		min-height: 2.25rem;
+		padding: 0 0.625rem 0 1.125rem;
 		border-top: 1px solid var(--border);
 		flex-shrink: 0;
 	}
 
 	.sidebar-user {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font-family: var(--sans);
 		font-size: 0.75rem;
-		color: var(--text-4);
+		color: var(--text-3);
 	}
 
-	.bottom-actions { display: flex; gap: 2px; align-items: center; }
 
-	.bottom-btn {
-		display: flex;
+	.sync-btn {
+		display: inline-flex;
 		align-items: center;
-		padding: 0.3rem;
-		color: var(--text-4);
-		background: none;
+		gap: 0.375rem;
+		flex-shrink: 0;
+		padding: 0.25rem 0.5rem;
 		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--ok);
+		font-family: var(--sans);
+		font-size: 0.75rem;
 		cursor: pointer;
-		text-decoration: none;
-		border-radius: 2px;
 	}
-	.bottom-btn:hover { color: var(--text-2); background: var(--bg-hover); }
-	.bottom-btn:disabled { cursor: default; opacity: 0.6; }
-	.sync-unsynced { color: #92400e; }
+	.sync-btn:hover:not(:disabled) { background: var(--bg-hover); }
+	.sync-btn:disabled { cursor: default; opacity: 0.7; }
+	.sync-unsynced { color: var(--text-3); }
 
 	.mobile-show-editor { display: none; }
 
@@ -2747,7 +2661,9 @@
 		display: flex;
 		align-items: center;
 		gap: 2px;
-		padding: 0.3rem 1rem;
+		min-height: 2.75rem;
+		box-sizing: border-box;
+		padding: 0.3125rem 1rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--bg-toolbar);
 		flex-shrink: 0;
@@ -2760,7 +2676,7 @@
 		padding: 0;
 		background: none;
 		border: 1px solid transparent;
-		border-radius: 2px;
+		border-radius: var(--radius);
 		cursor: pointer;
 		color: var(--text-3);
 		display: flex;
@@ -2768,16 +2684,15 @@
 		align-items: center;
 		justify-content: center;
 	}
-	.tb-btn:hover { background: var(--bg-hover); color: var(--text-2); }
+	.tb-btn:hover { background: var(--bg-hover); color: var(--text); }
 	.tb-btn-active,
 	.tb-btn-active:hover {
 		color: var(--accent-tx);
 		background: var(--accent-lt);
 		border-color: var(--accent);
-		box-shadow: inset 0 0 0 0.5px var(--accent);
 	}
-	.tb-star-on { color: var(--accent) !important; }
-	.tb-lock-on { color: var(--accent) !important; }
+	.tb-star-on { color: var(--accent-tx) !important; }
+	.tb-lock-on { color: var(--accent-tx) !important; }
 
 	.tb-sep {
 		width: 1px;
@@ -2805,9 +2720,6 @@
 		position: absolute;
 		top: calc(100% + 4px);
 		left: 0;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		box-shadow: var(--shadow);
 		display: flex;
 		gap: 1px;
 		z-index: 50;
@@ -2830,35 +2742,11 @@
 		position: absolute;
 		top: calc(100% + 4px);
 		left: 0;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		box-shadow: var(--shadow);
 		padding: 0.375rem;
 		display: flex;
 		gap: 0.25rem;
 		z-index: 50;
-		min-width: 14rem;
-	}
-	.link-dialog-input {
-		flex: 1;
-		border: 1px solid var(--border-md);
-		padding: 0.25rem 0.4rem;
-		font-size: 0.8rem;
-		outline: none;
-		min-width: 0;
-		background: var(--bg);
-		color: var(--text);
-		font-family: var(--sans);
-	}
-	.link-dialog-input:focus { border-color: var(--accent); }
-	.link-dialog-btn {
-		background: var(--accent);
-		color: white;
-		border: none;
-		padding: 0.25rem 0.6rem;
-		font-size: 0.8rem;
-		cursor: pointer;
-		flex-shrink: 0;
+		min-width: 18rem;
 	}
 
 	/* ─── Note action menu ───────────────────────────────── */
@@ -2868,11 +2756,9 @@
 		position: absolute;
 		top: calc(100% + 4px);
 		right: 0;
-		background: var(--bg-toolbar);
-		border: 1px solid var(--border-md);
-		box-shadow: var(--shadow);
 		z-index: 50;
-		min-width: 160px;
+		min-width: 11rem;
+		padding: 0.25rem;
 		display: flex;
 		flex-direction: column;
 	}
@@ -2880,12 +2766,13 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.5rem 0.875rem;
+		padding: 0.4375rem 0.625rem;
 		font-size: 0.8125rem;
 		font-family: var(--sans);
 		color: var(--text);
 		background: none;
 		border: none;
+		border-radius: var(--radius);
 		cursor: pointer;
 		text-align: left;
 	}
@@ -2906,9 +2793,9 @@
 	.title-input {
 		width: 100%;
 		font-family: var(--serif);
-		font-size: 2rem;
-		font-weight: 700;
-		letter-spacing: -0.03em;
+		font-size: var(--title-size);
+		font-weight: var(--prose-heading-weight);
+		letter-spacing: var(--prose-heading-track);
 		line-height: 1.25;
 		border: none;
 		outline: none;
@@ -2921,19 +2808,21 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.title-input::placeholder { color: var(--text-4); }
+	.title-input::placeholder { color: var(--text-3); }
 
 	/* ─── Bottom status bar ──────────────────────────────── */
 	.editor-statusbar {
 		border-top: 1px solid var(--border);
-		padding: 0.25rem 1.25rem;
+		min-height: 2.25rem;
+		box-sizing: border-box;
+		padding: 0.25rem 1rem 0.25rem 2rem;
 		display: flex;
 		align-items: center;
-		gap: 0.25rem 1rem;
+		gap: 0.125rem 1rem;
 		flex-wrap: wrap;
 		font-family: var(--sans);
-		font-size: 0.6875rem;
-		color: var(--text-4);
+		font-size: 0.75rem;
+		color: var(--text-3);
 		flex-shrink: 0;
 		background: var(--bg-toolbar);
 	}
@@ -2945,7 +2834,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.status-sep { opacity: 0.4; }
-	.status-saving { color: var(--accent); }
+	.status-saving { color: var(--accent-tx); }
 
 	.status-tags {
 		margin-left: auto;
@@ -2955,13 +2844,6 @@
 		gap: 0.25rem 0.625rem;
 		min-width: 0;
 		flex-wrap: wrap;
-	}
-	.status-tags-label {
-		flex-shrink: 0;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		font-size: 0.6875rem;
-		color: var(--text-4);
 	}
 	/* Typographic tag: dot + word, no fill or border */
 	.note-tag-chip {
@@ -2976,7 +2858,7 @@
 		padding: 0 0.25rem;
 		cursor: pointer;
 	}
-	.note-tag-chip:hover .status-tag-word { color: var(--text-2); }
+	.note-tag-chip:hover .status-tag-word { color: var(--text); }
 	.status-tag-dot {
 		width: 5px;
 		height: 5px;
@@ -2986,19 +2868,8 @@
 	.status-tag-word {
 		font-size: 0.8125rem;
 		font-family: var(--sans);
-		font-weight: 400;
-		color: var(--text);
-	}
-	.status-shortcut {
-		flex-shrink: 0;
-		font-size: 0.625rem;
-		color: var(--text-4);
-		background: var(--bg-hover);
-		border: 1px solid var(--border);
-		padding: 0.1rem 0.3rem;
-		border-radius: 2px;
-		flex-shrink: 0;
-		font-family: var(--mono);
+		font-weight: var(--tag-weight);
+		color: var(--text-2);
 	}
 
 	.status-add-tag {
@@ -3009,12 +2880,12 @@
 		background: none;
 		border: none;
 		cursor: pointer;
-		color: var(--text-4);
-		font-size: 0.6875rem;
+		color: var(--text-3);
+		font-size: 0.75rem;
 		font-family: var(--sans);
 		padding: 0;
-		border-bottom: 1px dashed var(--border-md);
-		line-height: 1.2;
+		text-decoration: underline dashed var(--border-md);
+		text-underline-offset: 3px;
 	}
 	.status-add-tag:hover { color: var(--text-2); }
 
@@ -3027,22 +2898,13 @@
 		position: absolute;
 		right: 0;
 		bottom: calc(100% + 6px);
-		background: var(--bg);
-		border: 1px solid var(--border);
-		box-shadow: var(--shadow);
 		padding: 0.5rem;
 		min-width: 11rem;
 		z-index: 30;
 	}
 	.popover-label {
-		font-size: 0.625rem;
-		font-weight: 600;
-		color: var(--text-4);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
 		margin: 0 0 0.25rem;
 		padding: 0 0.25rem;
-		font-family: var(--sans);
 	}
 	.popover-item {
 		display: flex;
@@ -3087,7 +2949,7 @@
 		background: none;
 		border: none;
 		cursor: pointer;
-		color: var(--accent);
+		color: var(--accent-tx);
 		padding: 0;
 		display: flex;
 		align-items: center;
@@ -3099,64 +2961,29 @@
 		align-items: center;
 		gap: 0.375rem;
 		font-size: 0.75rem;
-		color: var(--text-4);
+		color: var(--text-3);
 		padding: 0.4rem 1rem;
 		border-top: 1px solid var(--border);
 		font-family: var(--sans);
 	}
 
-	.empty-state {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-4);
-		gap: 1rem;
-		font-family: var(--sans);
-	}
-
-	/* Starred/empty list state — base styles so desktop gets the same
-	   centred treatment as mobile (the media query below only adjusts
-	   sizing). Without these the block rendered unstyled on desktop. */
-	.mob-empty-state {
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 10px;
-		padding: 40px 20px;
-		text-align: center;
-	}
-	.mob-empty-icon {
-		width: 56px;
-		height: 56px;
-		border-radius: 50%;
-		background: var(--bg-hover);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-3);
-	}
-	.mob-empty-title { font-family: var(--serif); font-size: 18px; color: var(--text); margin: 0; }
-	.mob-empty-sub { font-family: var(--sans); font-size: 13px; color: var(--text-3); margin: 0; max-width: 220px; line-height: 1.4; }
-	.empty-state p { font-size: 0.875rem; }
-	.empty-state button {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-		padding: 0.5rem 1rem;
-		background: var(--accent);
-		color: white;
-		border: none;
-		cursor: pointer;
-		font-size: 0.875rem;
-		font-family: var(--sans);
-	}
+	.empty-state { flex: 1; justify-content: center; gap: 1rem; }
 
 	/* ─── Note row body wrapper (transparent on desktop) ──── */
 	.note-row-body { display: contents; }
-	.note-preview { display: none; }
+	.note-preview {
+		width: 100%;
+		margin-top: 0.0625rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-family: var(--sans);
+		font-size: 0.8125rem;
+		line-height: 1.45;
+		color: var(--text-3);
+	}
+	/* Preview links are indicators only — the row opens the note. */
+	.preview-link { pointer-events: none; }
 
 	/* ─── Mobile (<= 640px) ─────────────────────────────── */
 	@media (max-width: 640px) {
@@ -3193,92 +3020,25 @@
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			height: 36px;
 			margin-bottom: 10px;
 		}
 
-		.mob-wordmark {
-			font-family: var(--serif);
-			font-size: 26px;
-			font-weight: 700;
-			line-height: 1;
-			color: var(--text);
-			text-decoration: none;
-		}
-		.mob-wordmark-dot { color: var(--accent); }
 
-		.mob-new-btn {
-			width: 40px;
-			height: 40px;
-			border-radius: 22px;
-			border: 1px solid var(--border);
-			background: transparent;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			color: var(--text-3);
-			cursor: pointer;
-			padding: 0;
-		}
-		.mob-new-btn:hover { color: var(--text); border-color: var(--text-3); }
+		.mob-header .new-btn { width: 2.75rem; min-height: 2.75rem; }
 
-		.mob-search-bar {
-			display: flex;
-			align-items: center;
-			gap: 8px;
-			background: var(--bg-hover);
-			border: 1px solid var(--border);
-			border-radius: 12px;
-			padding: 11px 14px;
-			margin-bottom: 0;
-			color: var(--text-3);
-		}
-		.mob-search-input {
-			flex: 1;
-			border: none;
-			background: none;
-			font-size: 16px;
-			font-family: var(--sans);
-			color: var(--text);
-			outline: none;
-			min-width: 0;
-		}
-		.mob-search-input::placeholder { color: var(--text-3); }
-		.mob-search-clear {
-			background: none;
-			border: none;
-			cursor: pointer;
-			color: var(--text-3);
-			display: flex;
-			align-items: center;
-			padding: 0;
-		}
 
 		.mob-tabs {
 			display: flex;
 			align-items: center;
 			gap: 24px;
-			padding: 12px 0 14px;
 			border-bottom: 1px solid var(--border);
-			margin-top: 6px;
+			margin: 4px -20px 0;
+			padding: 0 20px;
 		}
-		.mob-tab {
-			font-family: var(--sans);
-			font-size: 13px;
-			font-weight: 700;
-			letter-spacing: 1.2px;
-			text-transform: uppercase;
-			color: var(--text-3);
-			background: none;
-			border: none;
-			border-bottom: 2px solid transparent;
-			padding: 0 0 2px;
-			cursor: pointer;
-			line-height: 1;
-		}
-		.mob-tab-active {
-			color: var(--text) !important;
-			border-bottom-color: var(--accent);
+		.mob-tabs .pane-tab {
+			font-size: 0.8125rem;
+			min-height: 44px;
+			padding: 0;
 		}
 
 		/* Note list scrollable area */
@@ -3289,17 +3049,13 @@
 		.note-list::-webkit-scrollbar { display: none; }
 
 		/* Note items: swipeable on mobile */
-		.note-item {
-			position: relative;
-			overflow: hidden;
-			margin: 0;
-		}
+		.note-item { overflow: hidden; }
 		.note-item.selected {
 			background: transparent;
 			box-shadow: none;
 		}
 
-		/* Pinned drag handle: a full-height grip strip down the left edge, so
+		/* Drag handle: a full-height grip strip down the left edge, so
 		   a thumb can find it without aiming. The row's text is indented to
 		   clear it, so grabbing the grip never competes with tapping the note
 		   open. Nothing is clipped by the row's overflow:hidden either.
@@ -3310,7 +3066,7 @@
 		   between the 22.5px line box and the 20px icon. The hit area stays
 		   the full strip: ::after is positioned against the padding box, so
 		   the padding that drops the icon does not shrink it. */
-		.pin-drag-handle {
+		.row-grip {
 			left: 0;
 			top: 0;
 			bottom: 0;
@@ -3319,9 +3075,9 @@
 			align-items: flex-start;
 			padding-top: 17px;
 		}
-		.pin-drag-handle::after { inset: 0; }
-		.pin-drag-handle :global(svg) { width: 20px; height: 20px; }
-		.note-item.pin-draggable .note-btn { padding-left: 40px; }
+		.row-grip::after { inset: 0; }
+		.row-grip :global(svg) { width: 20px; height: 20px; }
+		.note-item.arrangeable .note-btn { padding-left: 40px; }
 
 		/* Swipe action panels */
 		.mob-swipe-left,
@@ -3348,13 +3104,12 @@
 			gap: 4px;
 			border: none;
 			cursor: pointer;
-			color: #FBF7F0;
+			color: var(--gesture-tx);
 			font-family: var(--sans);
 			font-size: 11px;
 			font-weight: 600;
 			letter-spacing: 0.3px;
 		}
-		.mob-swipe-pin    { background: var(--gesture-pin); }
 		.mob-swipe-star   { background: var(--gesture-star); }
 		.mob-swipe-lock   { background: var(--gesture-lock); }
 		.mob-swipe-archive { background: var(--gesture-archive); }
@@ -3379,10 +3134,7 @@
 			flex-direction: column;
 		}
 		.note-title {
-			font-size: 18px;
-			font-weight: 700;
-			letter-spacing: -0.1px;
-			line-height: 1.25;
+			font-size: calc(var(--row-title) + 1px);
 		}
 		.note-meta-icons { margin-top: 2px; }
 
@@ -3391,10 +3143,7 @@
 			display: block;
 			position: relative;
 			max-height: 2.8em;
-			overflow: hidden;
-			font-family: var(--sans);
-			font-size: 14px;
-			color: var(--text-3);
+			font-size: 0.875rem;
 			line-height: 1.4;
 			margin: 4px 0 6px;
 			white-space: pre-line;
@@ -3414,12 +3163,10 @@
 			text-decoration: underline;
 			text-decoration-thickness: 1px;
 			text-underline-offset: 2px;
-			/* Preview links are indicators only — the row opens the note. */
-			pointer-events: none;
 		}
 		/* Headings keep the preview's size and only gain weight. */
 		.preview-bold { font-weight: 700; }
-		.note-date { font-size: 12px; margin-top: 0; letter-spacing: 0.1px; }
+		.note-date { font-size: 0.78125rem; margin-top: 0; }
 
 		/* Hide desktop hover-actions on mobile (swipe replaces them) */
 		.note-hover-actions { display: none; }
@@ -3446,14 +3193,14 @@
 			gap: 7px;
 			min-height: 44px;
 			padding: 0 18px;
+			border: none;
 			border-top: 1px solid var(--border);
 			font-family: var(--sans);
-			font-size: 11px;
+			font-size: 0.75rem;
 			font-weight: 600;
 			letter-spacing: 0.4px;
 			color: var(--text-3);
 			background: none;
-			border-bottom: none;
 			cursor: pointer;
 			width: 100%;
 			flex-shrink: 0;
@@ -3466,10 +3213,10 @@
 			background: var(--text-4);
 			flex-shrink: 0;
 		}
-		.mob-sync-synced .mob-sync-dot { background: var(--sync-synced); }
-		.mob-sync-synced { color: var(--sync-synced); }
-		.mob-sync-offline .mob-sync-dot { background: var(--sync-offline); }
-		.mob-sync-offline { color: var(--sync-offline); }
+		.mob-sync-synced .mob-sync-dot { background: var(--ok); }
+		.mob-sync-synced { color: var(--ok); }
+		.mob-sync-offline .mob-sync-dot { background: var(--warn); }
+		.mob-sync-offline { color: var(--warn); }
 		.mob-sync-spacer { flex: 1; }
 		.mob-sync-time { color: var(--text-3); font-weight: 400; }
 
@@ -3477,32 +3224,9 @@
 		.filter-capsule-row { padding: 8px 20px 0; }
 
 		/* Tags panel mobile tweaks */
-		.tag-panel-header { padding: 12px 22px 8px; font-size: 11px; letter-spacing: 1.4px; }
-		.tag-panel-item { padding: 0.5rem 22px; font-size: 16px; border-bottom: 1px solid var(--border); }
+		.tag-panel-header { padding: 14px 20px 8px; }
+		.tag-panel-item { min-height: 48px; padding: 0.5rem 20px; font-size: 16px; border-bottom: 1px solid var(--border); }
 		.tag-dot { width: 8px; height: 8px; }
-
-		/* Mobile empty states */
-		.mob-empty-state {
-			list-style: none;
-			display: flex;
-			flex-direction: column;
-			align-items: center;
-			gap: 12px;
-			padding: 32px 20px;
-			text-align: center;
-		}
-		.mob-empty-icon {
-			width: 64px;
-			height: 64px;
-			border-radius: 50%;
-			background: var(--bg-hover);
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			color: var(--text-3);
-		}
-		.mob-empty-title { font-family: var(--serif); font-size: 20px; color: var(--text); margin: 0; }
-		.mob-empty-sub { font-family: var(--sans); font-size: 14px; color: var(--text-3); margin: 0; max-width: 240px; line-height: 1.4; }
 
 		/* Hide editor pane on mobile */
 		.editor-pane { display: none; }

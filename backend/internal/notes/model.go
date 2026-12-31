@@ -19,10 +19,9 @@ type Note struct {
 	Title   string
 	Body    string
 	Starred bool
-	Pinned  bool
-	// PinOrder positions this note among the user's pinned notes (ascending).
-	// Always 0 for unpinned notes, so ordering falls through to UpdatedAt.
-	PinOrder  int
+	// StarOrder positions this note among the user's starred notes, counting up
+	// from 1. Always 0 for notes that are not starred.
+	StarOrder int
 	Archived  bool
 	Locked    bool
 	CreatedAt time.Time
