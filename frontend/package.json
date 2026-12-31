@@ -25,7 +25,7 @@
     "fake-indexeddb": "^6.2.9",
     "globals": "^16.0.0",
     "jsdom": "^31.3.0",
-    "svelte": "~5.61.1",
+    "svelte": "~5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.77.0",
@@ -33,7 +33,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@milkdown/kit": "^7.20.0",
+    "@milkdown/kit": "^7.27.0",
     "lucide-svelte": "^1.0.1"
   }
 }
