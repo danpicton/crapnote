@@ -155,7 +155,7 @@
 	});
 </script>
 
-<div bind:this={container} class="editor-container" class:readonly></div>
+<div bind:this={container} class={['editor-container', { readonly }]}></div>
 
 <style>
 	.editor-container {

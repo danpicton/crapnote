@@ -61,7 +61,7 @@ describe('MobileTabBar', () => {
 		const dialog = screen.getByRole('alertdialog', { name: 'Sign out confirmation' });
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
 
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replaceState: true }));
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replace: true }));
 		expect(mockAuth.logout).toHaveBeenCalledOnce();
 		expect(order).toEqual(['logout', 'goto']);
 	});

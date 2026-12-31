@@ -2,10 +2,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
 
-vi.mock('$app/stores', async () => {
-	const { readable } = await import('svelte/store');
-	return { page: readable({ params: { id: '7' } }) };
-});
+vi.mock('$app/state', () => ({ page: { params: { id: '7' } } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/components/Editor.svelte', () => ({
 	default: (anchor: unknown, props: unknown) => { void anchor; void props; },

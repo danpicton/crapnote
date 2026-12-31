@@ -1,7 +1,7 @@
 // Fetch strategies and routing for the service worker (src/service-worker.ts).
 //
 // These live outside service-worker.ts purely so they can be unit-tested: the
-// SW module imports the `$service-worker` build manifest, which only resolves
+// SW module imports the `$app/manifest` build manifest, which only resolves
 // inside a SvelteKit build. The strategies need nothing but `caches`, `fetch`
 // and a cache name, so they are plain functions here and the SW module glues
 // them to its `fetch` event listener.

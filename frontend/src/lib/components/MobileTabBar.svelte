@@ -10,24 +10,24 @@
 	async function handleSignOut() {
 		showSignOutConfirm = false;
 		await auth.logout();
-		goto('/login', { replaceState: true });
+		goto('/login', { replace: true });
 	}
 </script>
 
 <nav class="mob-tab-bar" aria-label="Main navigation">
-	<a href="/" class="tab" class:tab-active={activeTab === 'notes'} aria-current={activeTab === 'notes' ? 'page' : undefined}>
+	<a href="/" class={['tab', { 'tab-active': activeTab === 'notes' }]} aria-current={activeTab === 'notes' ? 'page' : undefined}>
 		<BookOpen size={22} aria-hidden="true" />
 		<span class="tab-label">Notes</span>
 	</a>
-	<a href="/archive" class="tab" class:tab-active={activeTab === 'archive'} aria-current={activeTab === 'archive' ? 'page' : undefined}>
+	<a href="/archive" class={['tab', { 'tab-active': activeTab === 'archive' }]} aria-current={activeTab === 'archive' ? 'page' : undefined}>
 		<Archive size={22} aria-hidden="true" />
 		<span class="tab-label">Archive</span>
 	</a>
-	<a href="/trash" class="tab" class:tab-active={activeTab === 'trash'} aria-current={activeTab === 'trash' ? 'page' : undefined}>
+	<a href="/trash" class={['tab', { 'tab-active': activeTab === 'trash' }]} aria-current={activeTab === 'trash' ? 'page' : undefined}>
 		<Trash2 size={22} aria-hidden="true" />
 		<span class="tab-label">Trash</span>
 	</a>
-	<a href="/settings" class="tab" class:tab-active={activeTab === 'settings'} aria-current={activeTab === 'settings' ? 'page' : undefined}>
+	<a href="/settings" class={['tab', { 'tab-active': activeTab === 'settings' }]} aria-current={activeTab === 'settings' ? 'page' : undefined}>
 		<Settings size={22} aria-hidden="true" />
 		<span class="tab-label">Settings</span>
 	</a>

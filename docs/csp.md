@@ -6,7 +6,7 @@ before editing either side.
 
 | Half | Where it lives | Reaches the browser as |
 | --- | --- | --- |
-| Build-time policy | `frontend/svelte.config.js` (`kit.csp`) | `<meta http-equiv="content-security-policy">` in `index.html` |
+| Build-time policy | `frontend/csp.config.ts` | `<meta http-equiv="content-security-policy">` in `index.html` |
 | Header policy | `backend/internal/middleware/middleware.go` | `Content-Security-Policy:` response header |
 
 | Directive | Owned by |
@@ -52,7 +52,7 @@ covers, and it adds a way to break the app:
   two files or the app breaks in one browser-visible way and passes both unit
   test suites.
 
-So: **new or changed resource directive → `frontend/svelte.config.js` only.**
+So: **new or changed resource directive → `frontend/csp.config.ts` only.**
 The header exists to carry `frame-ancestors` and is expected to stay a single
 directive.
 
